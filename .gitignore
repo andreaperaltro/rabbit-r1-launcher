@@ -1,0 +1,31 @@
+# build outputs
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+# local machine settings
+local.properties
+.idea/
+*.iml
+.DS_Store
+# this R1 (adb serial, last Wi-Fi address)
+.r1_serial
+.r1_endpoint
+# keys, certificates, signing (the photo-share CA is made on the R1 and stays there)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.der
+keystore.properties
+# firmware images never belong here
+*.img
+*.img.gz
+*.zip
+# personal screenshots/photos (README pictures live in docs/screens/)
+/screens/
+/photos/

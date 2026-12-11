@@ -1,0 +1,9 @@
+Pixel Icon Library by HackerNoon — https://pixeliconlibrary.com
+https://github.com/hackernoon/pixel-icon-library
+
+The icon files (.svg, and the .png made from them in app/src/main/res/drawable-nodpi/)
+are licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+Changes: none to the drawings; some icons were converted to 48x48 PNG for the native menu.
+The rest of the Pixel Icon Library repository (code) is MIT licensed: see LICENSE-MIT.txt.

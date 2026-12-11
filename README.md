@@ -1,0 +1,319 @@
+# R1 Launcher
+
+An original, pixel-style home screen for the **Rabbit R1** running a **LineageOS 21 GSI**
+(Android 14). It replaces the stock launcher with a small system of HTML/JS mini-apps that use
+the R1's scroll wheel, side button and rotating camera, with a UI designed in Figma.
+
+> Unofficial hobby project. Not affiliated with, endorsed by or supported by Rabbit Inc.
+> Unlocking and flashing your R1 voids the warranty and can brick it. Read [Risks](#risks) first.
+
+| Home | Notifications | Menu | Power menu | Settings |
+|---|---|---|---|---|
+| ![](docs/screens/home.png) | ![](docs/screens/notifications.png) | ![](docs/screens/menu.png) | ![](docs/screens/power-menu.png) | ![](docs/screens/settings.png) |
+
+Camera, all 21 looks (order of the wheel; full table in [Camera looks](#camera-looks)):
+
+| Calda 400 | Diapositiva | Bianco e nero | Scaduta | Istantanea | Cinema notte | Estate 90 |
+|---|---|---|---|---|---|---|
+| ![](docs/screens/camera-calda-400.png) | ![](docs/screens/camera-diapositiva.png) | ![](docs/screens/camera-bianco-e-nero.png) | ![](docs/screens/camera-scaduta.png) | ![](docs/screens/camera-istantanea.png) | ![](docs/screens/camera-cinema-notte.png) | ![](docs/screens/camera-estate-90.png) |
+
+| Petrolio | Seppia | Cross | Notte 3200 | Giocattolo | Pastello | Pixel |
+|---|---|---|---|---|---|---|
+| ![](docs/screens/camera-petrolio.png) | ![](docs/screens/camera-seppia.png) | ![](docs/screens/camera-cross.png) | ![](docs/screens/camera-notte-3200.png) | ![](docs/screens/camera-giocattolo.png) | ![](docs/screens/camera-pastello.png) | ![](docs/screens/camera-pixel.png) |
+
+| Pixel B/N | Palmare | Tubo catodico | Videocassetta | Termica | Fosfori verdi | 4 colori |
+|---|---|---|---|---|---|---|
+| ![](docs/screens/camera-pixel-b-n.png) | ![](docs/screens/camera-palmare.png) | ![](docs/screens/camera-tubo-catodico.png) | ![](docs/screens/camera-videocassetta.png) | ![](docs/screens/camera-termica.png) | ![](docs/screens/camera-fosfori-verdi.png) | ![](docs/screens/camera-4-colori.png) |
+
+| Photos on the iPhone over Wi-Fi | Viewer | Multi-select |
+|---|---|---|
+| ![](docs/screens/iphone-gallery.png) | ![](docs/screens/iphone-viewer.png) | ![](docs/screens/iphone-select.png) |
+
+The UI is in Italian (the author's language); code and comments are in English.
+Screenshots use the built-in demo data, not real notifications.
+
+## Features
+
+- **Pixel UI from Figma**: black screens, Press Start 2P + VT323 fonts, Pixel Icon Library icons,
+  1 CSS px = 1 screen px (480×640), one shared stylesheet `assets/ui/ui.css`.
+- **Mini-app system**: every app is a folder in `apps/` with `index.html` + `manifest.json`,
+  served from inside the APK (WebView + `WebViewAssetLoader`), with a JS bridge `window.r1`.
+- **Home**: clock, date, weather (Open-Meteo), battery and the latest notifications.
+- **Notifications**: every Android notification (Gmail, ChatGPT, WhatsApp…) as cards in each app's
+  colour, plus optional direct Gmail over IMAP with an app password (stored encrypted, on the R1 only).
+  A new one arrives at the top of the home filled with its app colour for 4 s; in other apps a banner
+  drops from the top (swipe it up to send it away). Swipe a card left to delete it (short swipe: X button,
+  long swipe: gone). Gmail cards disappear when the mail is read, archived or deleted elsewhere (only the
+  read state is checked; nothing changes in Gmail); ChatGPT cards expire after 2 hours.
+- **Camera**: 21 film looks rendered in a WebGL shader (warm 400, slide, B&W, expired, instant with
+  frame, night cinema, pixel, handheld console, CRT, VHS, thermal, green phosphor, 4-colour…:
+  full list in [Camera looks](#camera-looks)),
+  two controls per look (horizontal and vertical swipe: grain, contrast, warmth, pixel size, threshold…),
+  a random light leak for every shot on the expired-film looks, optional orange date stamp, instant shutter on the side button, quick consecutive shots
+  (JPEG encoding runs in a worker).
+- **Rullino** (camera roll): grid by day, full view, share, delete.
+- **Wi-Fi share to iPhone/Mac**: a QR code opens a web gallery served by the R1 on the local network
+  (random token in the URL, LAN only, keeps running with the screen off, stops after 30 min idle).
+  Fullscreen viewer with swipe, download, multi-select, ZIP, and **save straight to Photos** through
+  the iOS share sheet once the R1's own certificate is trusted (the R1 creates a tiny local CA; its
+  private key never leaves the device).
+- **Gemini**: talk to Google's AI with the side button (press, speak, press again or pause), spoken answer
+  through Android's on-device voice, chat cards, wheel to scroll. Uses the **free** Gemini API tier with your own
+  key, typed on the R1 (Settings → Gemini) and kept encrypted there; never in this repo. On the free tier Google
+  may use the conversations to improve its products. Needs Wi-Fi.
+- **Native bottom menu** (swipe up from the bottom edge) and a **custom power menu**
+  (power off / restart / sleep).
+- **Back gesture**: swipe from the left edge.
+- **Settings**: volume (music / notifications), screen brightness, Gmail account, Gemini key, weather city, Wi-Fi, controls test.
+- **Screen and battery**: screen off after 3 min idle on battery; always on at 100% while plugged in.
+  The Camera closes itself after 3 min without use.
+
+
+### Camera looks
+
+All 21 looks, in the order of the wheel. Swipe left/right and up/down on the preview to adjust the two
+controls of each look (the hint at the bottom of the screen names them). Looks with a light leak get a
+different random one (position, colour, size) for every photo.
+
+| # | Look | English | Type | ↔ swipe | ↕ swipe | Random light leak |
+|---|---|---|---|---|---|---|
+| 1 | Calda 400 | Warm 400 | film | warmth | contrast |  |
+| 2 | Diapositiva | Slide film | film | colour | contrast |  |
+| 3 | Bianco e nero | Black & white | film | grain | contrast |  |
+| 4 | Scaduta | Expired film | film | light leak | contrast | yes |
+| 5 | Istantanea | Instant (white frame) | film | warmth | exposure |  |
+| 6 | Cinema notte | Night cinema | film | halation | contrast |  |
+| 7 | Estate 90 | Summer '90 (disposable, orange date) | film | light leak | contrast | yes |
+| 8 | Petrolio | Teal & orange | film | warmth | contrast |  |
+| 9 | Seppia | Sepia print | film | grain | contrast |  |
+| 10 | Cross | Cross-processed | film | colour | contrast |  |
+| 11 | Notte 3200 | Pushed 3200 | film | grain | exposure |  |
+| 12 | Giocattolo | Toy camera | film | light leak | vignette | yes |
+| 13 | Pastello | Pastel | film | fade | exposure |  |
+| 14 | Pixel | Pixel blocks | pixel/retro | pixel size | colours |  |
+| 15 | Pixel B/N | 1-bit dither | pixel/retro | pixel size | threshold |  |
+| 16 | Palmare | Handheld console (4 greens) | pixel/retro | pixel size | threshold |  |
+| 17 | Tubo catodico | CRT | pixel/retro | scanlines | curvature |  |
+| 18 | Videocassetta | VHS | pixel/retro | colour bleed | noise |  |
+| 19 | Termica | Thermal | pixel/retro | threshold | contrast |  |
+| 20 | Fosfori verdi | Green phosphor monitor | pixel/retro | scanlines | contrast |  |
+| 21 | 4 colori | 4 colours (black, cyan, magenta, white) | pixel/retro | pixel size | threshold |  |
+
+## Hardware mapping
+
+| R1 hardware | Android event | In the launcher |
+|---|---|---|
+| Scroll wheel | `KEYCODE_DPAD_UP` / `DOWN` | `r1.on('wheel', e => e.dir)`; moves the selection; in the Camera it changes film |
+| Side button, single press | remapped to `F12` (see `button-remap.sh`) | app action (the Camera shoots); elsewhere it opens the Camera |
+| Side button, double press | | sleep (screen off) |
+| Side button, hold | | our power menu (a very long hold falls back to Android's own) |
+| Rotating camera | two camera devices | the Camera's flip button (bottom right) switches between them |
+| Touch screen 480×640 | | normal web events |
+| Accelerometer / gyroscope | sensors | `r1.motion(true); r1.on('motion', …)` |
+
+Android keeps `KEYCODE_POWER` to itself, so `button-remap.sh` installs keylayout files that map the
+side button to `F12` **with the WAKE flag** (it still wakes the screen), and an accessibility service
+(`ButtonService`) receives it in every app.
+
+## Setup guide
+
+You need a Mac or Linux PC with `adb` / `fastboot` (Android platform tools), a USB-C cable and
+about an hour. Everything below happens on **your own device, at your own risk**.
+
+### 1. Unlock the bootloader (official route)
+
+Rabbit offers an official bootloader unlock for the R1 (see their support article about unlocking
+the bootloader) using the official web Flash Tool at <https://rabbit-hmi-oss.github.io/flashing/>.
+Follow their instructions to put the device in fastboot, then:
+
+```bash
+fastboot flashing unlock      # confirm on the device; this wipes it
+fastboot getvar unlocked      # → unlocked: yes
+```
+
+Download the official rabbitOS firmware zip from
+<https://github.com/rabbit-hmi-oss/firmware/releases>: you need its `vbmeta*.img` now, and the
+whole zip if you ever go back to rabbitOS.
+
+### 2. Flash the LineageOS 21 GSI
+
+This project was built on Andy Yan's **LineageOS 21 GSI**, `arm64_bgN` variant
+(<https://sourceforge.net/projects/andyyan-gsi/>, folder `lineage-21-pre-qpr2-td`).
+
+```bash
+# in the bootloader, from the unpacked rabbitOS firmware folder:
+for p in vbmeta vbmeta_system vbmeta_vendor; do
+  fastboot --disable-verity --disable-verification flash ${p}_a $p.img
+done
+fastboot reboot fastboot                        # userspace fastboot (fastbootd)
+for c in system_a-cow vendor_a-cow product_a-cow; do fastboot delete-logical-partition $c; done
+fastboot flash system_a lineage-21.0-<date>-UNOFFICIAL-arm64_bgN-signed.img
+fastboot reboot bootloader
+# flash the three vbmeta images again as above, then:
+fastboot -w                                      # wipe data
+fastboot reboot
+```
+
+The first boot takes a few minutes. Enable **Developer options → USB debugging** and set a density
+that fits the 2.88" screen:
+
+```bash
+adb shell wm density 180
+```
+
+### 3. Install the launcher
+
+Requirements: JDK 17 (`brew install openjdk@17`, or set `JAVA_HOME`) and the Android SDK.
+
+```bash
+git clone https://github.com/andreaperaltro/rabbit-r1-launcher.git
+cd rabbit-r1-launcher
+bash build-install.sh         # builds the debug APK, installs it, makes it the home app
+```
+
+Grant the permissions it asks for (camera, microphone), then allow notification access:
+
+```bash
+adb shell cmd notification allow_listener dev.andrea.r1launcher/dev.andrea.r1launcher.NotifService
+```
+
+### 4. Kiosk mode
+
+```bash
+bash kiosk.sh on     # hides status bar icons and the gesture handle, disables the LineageOS home
+                     # screen off after 3 min idle (stays on while plugged in), no ambient display, brightness control allowed
+bash kiosk.sh off    # restores everything
+```
+
+The status bar flags reset at every reboot: run `kiosk.sh on` again.
+
+### 5. Side button remap (optional, needs rooted debugging)
+
+Enable **Developer options → Rooted debugging**, then:
+
+```bash
+bash button-remap.sh    # keylayouts in /data/system/devices/keylayout + accessibility service
+bash button-revert.sh   # undo
+```
+
+Nothing is flashed: the change lives in `/data` and survives reboots.
+
+### Gemini key (optional)
+
+Create a free key at <https://aistudio.google.com/apikey>, then open **Gemini** (or Settings → Gemini) on the R1
+and type it. Grant the microphone once: `adb shell pm grant dev.andrea.r1launcher android.permission.RECORD_AUDIO`.
+The model can be changed there (default `gemini-flash-latest`; on 404/429 it falls back to other Flash models).
+
+### 6. Connecting: USB cable
+
+All scripts source `_adb.sh`, which uses the **USB cable**. You can pin a device with
+`R1_SERIAL=…` or a `.r1_serial` file (git-ignored). If adb says "device not found":
+`adb kill-server; adb start-server`, and check the cable carries data (some only charge).
+
+**Wireless debugging is not recommended.** On this GSI adb asks for no authorization
+(`ro.adb.secure=0`), so with wireless debugging on, anyone on the same Wi-Fi can get a root-capable
+shell. If you need it, turn it on by hand on a trusted network (**Developer options → Wireless
+debugging**, pair once with `adb pair IP:PORT CODE`), run the scripts with `R1_WIFI=1`, and turn it
+off again afterwards. Don't make it persistent.
+
+### Going back
+
+- Remove the launcher: `adb uninstall dev.andrea.r1launcher` and `adb shell wm density reset`.
+- Stock rabbitOS: flash the official firmware with Rabbit's web Flash Tool.
+
+## Building a mini-app
+
+```bash
+bash new-app.sh clock "Clock" "⏰"   # copies apps/hello to apps/clock
+# edit apps/clock/index.html
+bash push-app.sh clock               # copies it to the R1 and opens it (no APK rebuild)
+bash dev.sh clock                    # live mode: serve it from your computer
+```
+
+`manifest.json`:
+
+```json
+{ "name": "Clock", "icon": "⏰", "description": "shown under the name", "pixel": "clock", "order": 10 }
+```
+
+`pixel` is the name of an icon in `assets/ui/icons/` used in the menu; `"kind": "setting"` lists
+the app inside Settings instead of the main menu.
+
+Include the bridge and the shared style:
+
+```html
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+```
+
+Design rules: the screen is 480×640 and 1 CSS px is one screen pixel; keep text at the font's
+native sizes (multiples of 8 px for Press Start 2P) so it stays crisp.
+
+### `window.r1` API
+
+| Area | API |
+|---|---|
+| Events | `r1.on(type, fn)` / `r1.off(type, fn)`; types: `wheel` `{dir}`, `button` `{type: down \| up \| press \| longpress \| cancel}`, `motion`, `back`, `notification`, `notification-removed`, `gmail-status` |
+| Navigation | `r1.home()`, `r1.open(appId)`, `r1.apps()`, `r1.openDev()` |
+| Device | `r1.info()`, `r1.battery()`, `r1.online()`, `r1.vibrate(ms)`, `r1.motion(on)` |
+| Volume | `r1.volume(stream)`, `r1.setVolume(stream, level)` |
+| Speech | `r1.speak(text, lang)` |
+| Notifications | `r1.notifications()`, `r1.notificationAccess()`, `r1.dismissNotification(key)`, `r1.dismissAllNotifications()`, `r1.appName(pkg)`, `r1.appColor(pkg)` |
+| Gmail | `r1.gmailStatus()`, `r1.gmailSetup(email, appPassword)`, `r1.gmailForget()` |
+| Photos | `r1.savePhoto(…)`, `r1.savePhotoAsync(…)` → Promise, `r1.photos(folder)`, `r1.deletePhoto(folder, name)`, `r1.sharePhoto(folder, name)` |
+| Wi-Fi share | `r1.startPhotoServer(folder)` → URL + QR, `r1.stopPhotoServer()`, `r1.photoServerState()` |
+| Settings | `r1.openWifiSettings()`, `r1.openSettings()`, `r1.buttonServiceActive()`, `r1.openAccessibilitySettings()` |
+| Camera / mic | standard `navigator.mediaDevices.getUserMedia()` |
+
+See `app/src/main/assets/r1.js` for exact signatures. In a desktop browser `r1` is simulated from
+the keyboard (↑/↓ = wheel, space = button).
+
+Demo data for screenshots:
+
+```bash
+adb shell am start -n dev.andrea.r1launcher/.MainActivity -a dev.andrea.r1launcher.DEMO --ez on true   # false to turn off
+```
+
+## Project layout
+
+```
+app/src/main/java/…/MainActivity.kt   WebView, bridge, menu, power menu, back gesture
+app/src/main/java/…/SideButton.kt      press / double / hold logic
+app/src/main/java/…/ButtonService.kt   accessibility service (side button everywhere, power actions)
+app/src/main/java/…/NotifService.kt    notification listener (+ demo mode)
+app/src/main/java/…/GmailWatcher.kt    Gmail over IMAP
+app/src/main/java/…/PhotoServer.kt     Wi-Fi photo page (http + https with a local CA)
+app/src/main/assets/                   home, r1.js, ui.css, fonts, icons, phone web gallery
+apps/                                  mini-apps (camera, rullino, notifiche, impostazioni, gmail, hello)
+*.sh                                   build, push, kiosk, button remap, live dev
+```
+
+## Known limitations
+
+- **Play Integrity** fails with an unlocked bootloader: some apps (banking, the Claude app login…) won't work.
+- **Kiosk flags reset after a reboot**: run `kiosk.sh on` again.
+- **Power off / restart** open Android's own power dialog and tap it through the accessibility
+  service (normal apps can't shut the device down). If the labels differ on your build, the dialog stays open.
+- Android's privacy indicator (green dot while the camera is on) can't be hidden.
+- A real kiosk / device-owner mode isn't available on this GSI.
+- Built and tested on one R1 with one GSI build; other builds may need changes.
+
+## Risks
+
+Unlocking the bootloader and flashing a GSI **voids your warranty**, wipes your data, and a wrong
+step can **brick** the device. rabbitOS features don't work while LineageOS is installed.
+Everything here is provided as is, without warranty, **at your own risk**.
+Not affiliated with Rabbit Inc.; "Rabbit" and "r1" are their trademarks. No rabbitOS or LineageOS
+image is included in this repository.
+
+## Credits
+
+- **Andy Yan** for the LineageOS GSI builds, and the LineageOS project.
+- The Rabbit R1 community, whose experiments showed what the device can do.
+- **Press Start 2P** (CodeMan38) and **VT323** (Peter Hull), SIL Open Font License 1.1.
+- **Pixel Icon Library** by HackerNoon, CC BY 4.0.
+- Built by Andrea Perato with Claude (Anthropic) for research, code and Figma-to-code.
+
+## License
+
+Code: [MIT](LICENSE). Fonts and icons keep their own licenses: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="button_service_description">Lets R1 Launcher handle the R1 side button (press, double press = sleep, hold = power menu). To power off or restart it opens the Android power menu and taps Power off / Restart in it; it reads no other screen content.</string>
+</resources>

@@ -1,0 +1,7 @@
+{
+  "name": "Account Gmail",
+  "icon": "✉️",
+  "description": "Collega la casella per le notifiche delle mail",
+  "kind": "setting",
+  "pixel": "envelope"
+}

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  h1 { margin: 0; padding: 30px 30px 10px; font-size: 24px; color: var(--accent); }
+  #list { position: absolute; top: 71px; bottom: 0; left: 0; right: 0; overflow-y: auto; padding: 10px 30px 30px; scrollbar-width: none; }
+  #list::-webkit-scrollbar { display: none; }
+  .it { display: flex; align-items: center; gap: 20px; padding: 10px 20px; margin: 0 0 10px; border-radius: 10px;
+    border: 2px solid #fff; }
+  .it.sel { background: #fff; color: #000; }
+  .it .px { --px-size: 48px; }
+  .nm { font-size: 40px; line-height: 1; }
+  .ds { font-size: 24px; color: var(--dim); margin-top: 2px; line-height: 1; }
+  .it.sel .ds { color: #444; }
+  /* volume rows: icon + name + value, then [-] pixel bar [+] */
+  .it.vol { flex-direction: column; align-items: stretch; gap: 10px; }
+  .vh { display: flex; align-items: center; gap: 20px; }
+  .vh .val { margin-left: auto; font-family: var(--title); font-size: 24px; line-height: 1.5; }
+  .vb { display: flex; align-items: center; gap: 10px; }
+  .vbtn { flex: none; width: 48px; height: 48px; padding: 0; border: 2px solid currentColor; border-radius: 10px;
+    background: transparent; color: inherit; font-family: var(--title); font-size: 24px; line-height: 1; }
+  .bar { flex: 1; height: 40px; display: flex; gap: 3px; }
+  .seg { flex: 1; border: 2px solid currentColor; }
+  .seg.on { background: currentColor; }
+  .it.vol.edit { background: #000; color: #fff; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .it.vol.edit .bar, .it.vol.edit .val { color: var(--accent); }
+  .it.vol.edit .ds { color: var(--accent); }
+  #credits { font-size: 24px; color: var(--dim); line-height: 1.1; padding: 10px 2px 0; }
+  #info { position: absolute; inset: 0; background: #000; display: none; padding: 30px; }
+  #info h2 { margin: 0 0 20px; font-size: 21px; color: var(--accent); }
+  #info .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 2px solid #222; font-size: 28px; }
+  #info .row span:first-child { color: var(--dim); }
+  #info .row span:last-child { text-align: right; word-break: break-all; }
+  #info button { position: absolute; left: 30px; right: 30px; bottom: 30px; }
+</style>
+</head>
+<body>
+<h1>Settings</h1>
+<div id="list"></div>
+<div id="info"><h2>Info</h2><div id="rows"></div><button id="infoClose" class="r1-btn primary">chiudi</button></div>
+<script>
+  const $ = id => document.getElementById(id);
+  const city = () => (JSON.parse(localStorage.place || 'null') || {}).city || 'automatica';
+
+  // the "setting" mini-apps (Account Gmail, Test controlli...) + built-in entries
+  function entries() {
+    const fromApps = r1.apps().filter(a => a.kind === 'setting')
+      .map(a => ({ icon: a.pixel || 'cog', name: a.name, desc: a.description, run: () => r1.open(a.id) }));
+    return [
+      { vol: 'music', icon: 'sound-on', name: 'Volume', desc: 'musica e media' },
+      { vol: 'notification', icon: 'sound-on', name: 'Notifiche', desc: 'notifiche e suoneria' },
+      { vol: 'brightness', icon: 'sun', name: 'Luminosità', desc: 'schermo' },
+      ...fromApps.filter(a => /gmail/i.test(a.name)),
+      { icon: 'sun', name: 'Meteo', desc: `città: ${city()}`, run: setCity },
+      { icon: 'wifi', name: 'Wi-Fi', desc: 'scegli la rete (torna indietro scorrendo dal bordo)', run: () => r1.openWifiSettings() },
+      ...fromApps.filter(a => !/gmail/i.test(a.name)),
+      { icon: 'sparkle', name: 'Gemini', desc: r1.geminiStatus().configured ? 'chiave salvata' : 'aggiungi la chiave gratuita', run: () => r1.open('gemini') },
+      { icon: 'code', name: 'Dev (dal Mac)', desc: 'app in prova da localhost:8080', run: () => r1.openDev() },
+      { icon: 'info-circle', name: 'Info', desc: 'batteria, sistema, rete', run: showInfo },
+    ];
+  }
+  let items = [], sel = 0, editing = false;
+  function render() {
+    items = entries();
+    const list = $('list'); list.innerHTML = '';
+    items.forEach((e, i) => {
+      if (e.vol) return list.appendChild(volRow(e, i));
+      const el = document.createElement('div');
+      el.className = 'it' + (i === sel ? ' sel' : '');
+      el.innerHTML = '<div><div class="nm"></div><div class="ds"></div></div>';
+      el.prepend(r1icon(e.icon));
+      el.querySelector('.nm').textContent = e.name;
+      el.querySelector('.ds').textContent = e.desc || '';
+      el.onclick = () => { sel = i; render(); r1.vibrate(15); e.run(); };
+      list.appendChild(el);
+    });
+    const c = document.createElement('div'); c.id = 'credits';
+    c.textContent = 'Icone: Pixel Icon Library by HackerNoon, CC BY 4.0 (pixeliconlibrary.com). Font: Press Start 2P e VT323, Google Fonts, SIL Open Font License 1.1.';
+    list.appendChild(c);
+    list.children[sel]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ── volume: wheel while editing (press the side button or tap the row to start/stop), or +/- and the bar by touch
+  function volRow(e, i) {
+    const v = r1.volume(e.vol), ed = editing && i === sel;
+    const el = document.createElement('div');
+    el.className = 'it vol' + (i === sel ? ' sel' : '') + (ed ? ' edit' : '');
+    el.innerHTML = '<div class="vh"><div><div class="nm"></div><div class="ds"></div></div><span class="val"></span></div>' +
+      '<div class="vb"><button class="vbtn">-</button><div class="bar"></div><button class="vbtn">+</button></div>';
+    el.querySelector('.vh').prepend(r1icon(v.level > 0 ? e.icon : 'sound-mute', 48));
+    el.querySelector('.nm').textContent = e.name;
+    el.querySelector('.ds').textContent = ed ? 'gira la rotella' : e.desc;
+    el.querySelector('.val').textContent = `${v.level}/${v.max}`;
+    const bar = el.querySelector('.bar');
+    for (let k = 0; k < v.max; k++) {
+      const s = document.createElement('div');
+      s.className = 'seg' + (k < v.level ? ' on' : '');
+      // tap a step: volume up to it (tap the last lit one again to go one lower)
+      s.onclick = ev => { ev.stopPropagation(); sel = i; setVol(e.vol, k + 1 === v.level ? k : k + 1); };
+      bar.appendChild(s);
+    }
+    const [minus, plus] = el.querySelectorAll('.vbtn');
+    minus.onclick = ev => { ev.stopPropagation(); sel = i; setVol(e.vol, r1.volume(e.vol).level - 1); };
+    plus.onclick = ev => { ev.stopPropagation(); sel = i; setVol(e.vol, r1.volume(e.vol).level + 1); };
+    el.onclick = () => { if (sel !== i) editing = false; sel = i; editing = !editing; r1.vibrate(15); render(); };
+    return el;
+  }
+  function setVol(stream, level) {
+    const before = r1.volume(stream).level;
+    const v = r1.setVolume(stream, level, true);
+    if (v.level !== before) r1.vibrate(8);
+    render();
+  }
+
+  async function setCity() {
+    const name = prompt('Città per il meteo (vuoto = automatica):', city() === 'automatica' ? '' : city());
+    if (name === null) return;
+    localStorage.removeItem('wx');                   // the home reloads the weather
+    if (!name.trim()) { localStorage.removeItem('place'); render(); return; }
+    try {
+      const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&name=${encodeURIComponent(name.trim())}`).then(r => r.json());
+      const c = g.results && g.results[0];
+      if (!c) return alert('Città non trovata');
+      localStorage.place = JSON.stringify({ lat: c.latitude, lon: c.longitude, city: c.name });
+    } catch (e) { alert('Niente internet'); }
+    render();
+  }
+
+  function showInfo() {
+    const i = JSON.parse(r1.native ? R1Native.info() : '{}'), b = r1.battery();
+    const rows = [
+      ['Batteria', b.level >= 0 ? `${b.level}%${b.charging ? ' · in carica' : ''}` : '—'],
+      ['Wi-Fi', i.ssid && !/unknown/i.test(i.ssid) ? i.ssid : (r1.online() ? 'connesso' : 'non connesso')],
+      ['Indirizzo IP', i.ip || '—'],
+      ['Aggiornamenti via Wi-Fi', i.wifiDebug ? 'attivi' : 'spenti'],
+      ['Android', i.android || '—'],
+      ['Sistema', i.rom || '—'],
+      ['Launcher', i.version || '—'],
+    ];
+    $('rows').innerHTML = '';
+    rows.forEach(([k, v]) => {
+      const r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = '<span></span><span></span>';
+      r.firstChild.textContent = k; r.lastChild.textContent = v;
+      $('rows').appendChild(r);
+    });
+    $('info').style.display = 'block';
+  }
+  const infoOpen = () => $('info').style.display === 'block';
+  $('infoClose').onclick = () => $('info').style.display = 'none';
+
+  r1.on('wheel', e => {
+    if (infoOpen()) return;
+    const it = items[sel];
+    if (editing && it && it.vol) return setVol(it.vol, r1.volume(it.vol).level + (e.dir === 'up' ? 1 : -1));
+    sel = Math.max(0, Math.min(items.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
+    editing = false;
+    render();
+  });
+  // side button: start/stop changing the volume, or open the selected entry
+  r1.on('button', e => {
+    if (e.type !== 'press' || infoOpen()) return;
+    const it = items[sel]; if (!it) return;
+    r1.vibrate(15);
+    if (it.vol) { editing = !editing; render(); } else it.run();
+  });
+  r1.on('back', () => {
+    if (infoOpen()) $('info').style.display = 'none';
+    else if (editing) { editing = false; render(); }
+    else r1.home();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  render();
+</script>
+</body>
+</html>

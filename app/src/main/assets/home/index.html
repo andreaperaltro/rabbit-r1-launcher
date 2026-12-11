@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>R1</title>
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  /* Figma "R1-App" → Home (1:2) */
+  /* everything scrolls together (top row and clock too); tap near the top while scrolled = back to the top */
+  html { height: 100%; overflow-y: auto; scrollbar-width: none; }
+  html::-webkit-scrollbar { display: none; }
+  body { display: flex; flex-direction: column; gap: 10px; padding: 30px 30px 0; min-height: 100%; }
+  #top { display: flex; justify-content: space-between; align-items: flex-start; font-size: 30px; white-space: nowrap; flex: none; }
+  #top > * { display: inline-flex; align-items: center; gap: 4px; }
+  #date { text-transform: capitalize; }
+  #bat.low { color: #ff4d4d; }
+  #clockbox { display: flex; justify-content: center; align-items: center; padding: 20px 0; flex: none; }
+  #clock { font-family: var(--title); font-size: 72px; line-height: 1; text-align: center;
+    text-box-trim: trim-both; text-box-edge: cap alphabetic; }
+
+  #notifs { display: flex; flex-direction: column; gap: 10px; padding-bottom: 30px; }
+  .n { flex: none; display: flex; flex-direction: column; gap: 10px; border-color: var(--c); }
+  .n .app { font-family: var(--title); font-size: 16px; line-height: 1.5; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .n .title { font-family: var(--title); font-size: 16px; line-height: 1.5; color: #fff; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .n .head { display: flex; flex-direction: column; gap: 10px; }
+  .n hr { margin: 0; border: 0; height: 2px; background: var(--c); }
+  .n .text { font-size: 28px; color: #fff; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .n.open .text, .n.open .title { -webkit-line-clamp: unset; display: block; }
+  .n.sel { background: #161616; box-shadow: 0 0 0 2px #fff; }
+  /* a new notification: filled with the app colour for 4 s, then back to normal */
+  .n, .n .app, .n .title, .n .text, .n hr { transition: background-color .4s ease, color .4s ease; }
+  .n.fresh { background: var(--c); }
+  .n.fresh .app, .n.fresh .title, .n.fresh .text { color: #000; }
+  .n.fresh hr { background: #000; }
+  .r1-sw.enter { animation: enter .45s cubic-bezier(.2,.8,.2,1); }
+  @keyframes enter { from { opacity: 0; transform: translateY(-24px); max-height: 0; } to { opacity: 1; transform: none; max-height: 600px; } }
+  #empty { text-align: center; color: var(--dim); font-size: 32px; padding: 40px 0; }
+</style>
+</head>
+<body>
+<div id="top"><span id="wx"></span><span id="date"></span><span id="bat"></span></div>
+<div id="clockbox"><div id="clock"></div></div>
+<div id="btnwarn" style="display:none;margin:0 30px 12px;padding:10px 14px;border:2px solid #ff5a4a;border-radius:10px;color:#ff5a4a;font-size:24px;line-height:1.15">Tasto laterale disattivato: sleep e spegni non funzionano. Tocca qui per riattivarlo.</div>
+<div id="notifs"></div>
+<script>
+  let notifs = [], sel = -1;
+  const open = new Set();
+  const fresh = new Set();          // keys shown filled with the app colour
+  let entering = null;              // key that slides in on the next render
+  const $n = document.getElementById('notifs');
+
+
+  function render() {
+    $n.innerHTML = '';
+    if (!notifs.length) $n.innerHTML = '<div id="empty">Nessuna notifica</div>';
+    notifs.forEach((n, i) => {
+      const el = document.createElement('div');
+      el.className = 'n r1-card' + (i === sel ? ' sel' : '') + (open.has(n.key) ? ' open' : '') + (fresh.has(n.key) ? ' fresh' : '');
+      el.dataset.key = n.key;
+      el.style.setProperty('--c', r1.appColor(n.pkg, n.app));
+      el.innerHTML = '<div class="head"><div class="app"></div><div class="title"></div></div><hr><div class="text"></div>';
+      el.querySelector('.app').textContent = r1.appName(n.pkg, n.app);
+      el.querySelector('.title').textContent = n.title;
+      el.querySelector('.text').textContent = n.text;
+      if (!n.text) el.querySelector('hr').remove();
+      el.onclick = () => { sel = i; toggle(); };
+      const w = r1swipe(el, () => { r1.dismissNotification(n.key); load(); });
+      if (n.key === entering) w.classList.add('enter');
+      $n.appendChild(w);
+    });
+    if (sel === 0) scrollTo({ top: 0, behavior: 'smooth' });   // first card: show the clock too
+    else $n.children[sel]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  // tap (or side button on the selected one): open / close the card
+  function toggle() {
+    const n = notifs[sel]; if (!n) return;
+    r1.vibrate(15);
+    open.has(n.key) ? open.delete(n.key) : open.add(n.key);
+    render();
+  }
+
+  function load() {
+    notifs = r1.notifications();
+    if (sel >= notifs.length) sel = notifs.length - 1;
+    render();
+  }
+
+  r1.on('wheel', e => {
+    if (!notifs.length) return;
+    sel = sel < 0 ? 0 : Math.max(0, Math.min(notifs.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
+    render();
+  });
+  r1.on('button', e => { if (e.type === 'press' && sel >= 0) toggle(); });
+  const toTop = () => scrollTo({ top: 0, behavior: 'smooth' });
+  r1.on('notification', n => {
+    sel = -1; fresh.add(n.key); entering = n.key; load(); entering = null; toTop();
+    setTimeout(() => {
+      fresh.delete(n.key);
+      [...$n.querySelectorAll('.n')].find(e => e.dataset.key === n.key)?.classList.remove('fresh');   // animates back
+    }, 4000);
+  });
+  // tap in the top strip of the screen while scrolled: back to the top (the tap does nothing else)
+  addEventListener('click', e => {
+    if (scrollY > 0 && e.clientY < 60) { e.stopPropagation(); e.preventDefault(); sel = -1; render(); toTop(); }
+  }, true);
+  r1.on('notification-removed', load);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+
+  const tick = () => {
+    const d = new Date();
+    document.getElementById('clock').textContent = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('date').textContent = d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  };
+  // screen off (activity paused): no refreshes; screen on: refresh everything at once
+  let awake = true;
+  r1.on('pause', () => { awake = false; });
+  r1.on('resume', () => { awake = true; tick(); load(); battery(); weather(); setTimeout(btnCheck, 1500); });
+  // side button service off (Android can drop it): say so, tap opens the accessibility settings
+  function btnCheck() { document.getElementById('btnwarn').style.display = r1.buttonServiceActive() ? 'none' : 'block'; }
+  document.getElementById('btnwarn').onclick = () => r1.openAccessibilitySettings();
+  setTimeout(btnCheck, 2500);
+  setInterval(() => { if (awake) { tick(); load(); } }, 15000); tick();   // load(): Gmail items arrive silently after a restart
+
+  // ── battery
+  function battery() {
+    const b = r1.battery(), el = document.getElementById('bat');
+    if (b.level < 0) { el.textContent = ''; return; }
+    el.textContent = `${b.level}%`;
+    if (b.charging) el.prepend(r1icon('bolt', 30));
+    el.classList.toggle('low', b.level <= 20 && !b.charging);
+  }
+  setInterval(() => awake && battery(), 30000); battery();
+
+  // ── outside temperature (Open-Meteo, free, no key). Place: the city you typed, otherwise from the IP.
+  async function place() {
+    let p = JSON.parse(localStorage.place || 'null');
+    if (p) return p;
+    const r = await fetch('https://ipapi.co/json/').then(r => r.json());
+    p = { lat: r.latitude, lon: r.longitude, city: r.city, auto: true };
+    // city name in Italian (e.g. "Milan" -> "Milano")
+    const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&name=${encodeURIComponent(r.city)}`)
+      .then(r => r.json()).catch(() => ({}));
+    if (g.results && g.results[0]) p.city = g.results[0].name;
+    localStorage.place = JSON.stringify(p);
+    return p;
+  }
+  function showWx() {
+    const w = JSON.parse(localStorage.wx || 'null'), el = document.getElementById('wx');
+    if (!w) { el.textContent = ''; return; }
+    el.textContent = `${Math.round(w.temp)}°`;
+  }
+  async function weather(force) {
+    const old = JSON.parse(localStorage.wx || 'null');
+    if (!force && old && Date.now() - old.time < 30 * 60000) return showWx();
+    if (!r1.online()) return showWx();   // no network: keep the last reading, don't try
+    try {
+      const p = await place();
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,weather_code`).then(r => r.json());
+      localStorage.wx = JSON.stringify({ temp: r.current.temperature_2m, code: r.current.weather_code, city: p.city, time: Date.now() });
+    } catch (e) { console.log('meteo: ' + e.message); }
+    showWx();
+  }
+  // tap the temperature to choose the city
+  document.getElementById('wx').onclick = async () => {
+    const name = prompt('Città per il meteo (vuoto = automatica):', JSON.parse(localStorage.place || '{}').city || '');
+    if (name === null) return;
+    if (!name.trim()) { localStorage.removeItem('place'); return weather(true); }
+    try {
+      const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&name=${encodeURIComponent(name.trim())}`).then(r => r.json());
+      const c = g.results && g.results[0];
+      if (!c) return alert('Città non trovata');
+      localStorage.place = JSON.stringify({ lat: c.latitude, lon: c.longitude, city: c.name });
+      weather(true);
+    } catch (e) { alert('Niente internet'); }
+  };
+  showWx(); weather(); setInterval(() => awake && weather(), 5 * 60000);
+  load();
+</script>
+</body>
+</html>

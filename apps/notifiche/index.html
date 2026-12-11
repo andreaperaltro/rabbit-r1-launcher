@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  html, body { height: 100%; }
+  header { padding: 30px 30px 10px; display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { margin: 0; font-size: 24px; line-height: 1.5; color: var(--accent); }
+  #count { color: var(--dim); font-size: 24px; }
+  ul { list-style: none; margin: 0; padding: 0 30px 100px; display: flex; flex-direction: column; gap: 10px; }
+  li { display: flex; flex-direction: column; gap: 10px; border-color: var(--c); }
+  /* selected card: still black with the app colour border (Figma), plus a white ring outside */
+  li.r1-card.sel { background: #000; color: #fff; border-color: var(--c); box-shadow: 0 0 0 4px #000, 0 0 0 6px #fff; }
+  li.new { animation: pop .6s ease; }
+  @keyframes pop { from { background: #333; } to { background: transparent; } }
+  .meta { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .meta .app { font-family: var(--title); font-size: 16px; line-height: 1.5; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta time { color: var(--dim); font-size: 22px; flex: none; }
+  .title { font-family: var(--title); font-size: 16px; line-height: 1.5; word-break: break-word; }
+  hr { margin: 0; border: 0; height: 2px; background: var(--c); }
+  .text { font-size: 28px; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  li.open .text { -webkit-line-clamp: unset; display: block; white-space: pre-wrap; }
+  .actions { display: none; gap: 10px; }
+  li.open .actions { display: flex; }
+  .actions .r1-btn, #footer .r1-btn { flex: 1; }
+  #empty { text-align: center; color: var(--dim); padding: 60px 30px; font-size: 32px; }
+  #footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 20px 30px 30px;
+    background: linear-gradient(transparent, #000 35%); display: flex; gap: 10px; }
+</style>
+</head>
+<body>
+<header><h1>Notifiche</h1><span id="count"></span></header>
+<ul id="list"></ul>
+<div id="empty"></div>
+<div id="footer"><button id="clear" class="r1-btn danger"><i class="px" style="--px:url(/assets/ui/icons/trash.svg);--px-size:24px"></i>cancella tutte</button></div>
+<script>
+  let items = [], sel = 0, open = -1;
+  const list = document.getElementById('list');
+
+  const ago = t => {
+    const s = Math.round((Date.now() - t) / 1000);
+    if (s < 60) return 'ora';
+    if (s < 3600) return Math.floor(s / 60) + ' min';
+    if (s < 86400) return Math.floor(s / 3600) + ' h';
+    return new Date(t).toLocaleDateString('it-IT');
+  };
+
+  function render(newKey) {
+    document.getElementById('count').textContent = items.length ? items.length : '';
+    const empty = document.getElementById('empty');
+    empty.style.display = items.length ? 'none' : 'block';
+    empty.innerHTML = r1.notificationAccess()
+      ? 'Nessuna notifica.<br>Qui arriveranno quelle di Gmail, ChatGPT…'
+      : 'Accesso alle notifiche non attivo.<br>Va attivato dal Mac (adb).';
+    list.innerHTML = '';
+    items.forEach((n, i) => {
+      const li = document.createElement('li');
+      li.style.setProperty('--c', r1.appColor(n.pkg, n.app));
+      li.className = 'r1-card ' + (i === sel ? 'sel ' : '') + (i === open ? 'open ' : '') + (n.key === newKey ? 'new' : '');
+      li.innerHTML = `<div class="meta"><span class="app"></span><time></time></div>
+        <div class="title"></div><hr><div class="text"></div>
+        <div class="actions"><button class="r1-btn danger"><i class="px" style="--px:url(/assets/ui/icons/trash.svg);--px-size:24px"></i>cancella</button></div>`;
+      li.querySelector('.app').textContent = r1.appName(n.pkg, n.app);
+      li.querySelector('time').textContent = ago(n.time);
+      li.querySelector('.title').textContent = n.title;
+      li.querySelector('.text').textContent = (n.text || '').trim().replace(/\n\s*\n\s*\n+/g, '\n\n');
+      const del = li.querySelector('button');
+      del.onclick = e => { e.stopPropagation(); dismiss(i); };
+      li.onclick = () => { sel = i; open = open === i ? -1 : i; render(); };
+      list.appendChild(r1swipe(li, () => dismiss(i)));
+    });
+    list.children[sel]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function load(newKey) {
+    items = r1.notifications();
+    sel = Math.min(sel, Math.max(0, items.length - 1));
+    render(newKey);
+  }
+
+  function dismiss(i) {
+    const n = items[i];
+    if (!n) return;
+    r1.dismissNotification(n.key);
+    r1.vibrate(15);
+    open = -1;
+    load();
+  }
+
+  r1.on('notification', n => { sel = 0; open = -1; load(n.key); r1.vibrate(60); });
+  r1.on('notification-removed', () => load());
+  r1.on('wheel', e => {
+    if (!items.length) return;
+    sel = Math.max(0, Math.min(items.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
+    if (open !== -1) open = sel;
+    render();
+  });
+
+  document.getElementById('clear').onclick = () => { r1.dismissAllNotifications(); r1.vibrate(30); load(); };
+  setInterval(() => render(), 30000);   // refresh "x min ago"
+  load();
+</script>
+</body>
+</html>

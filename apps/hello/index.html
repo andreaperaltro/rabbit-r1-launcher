@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  html, body { height: 100%; }
+  main { padding: 30px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { margin: 0 0 10px; color: var(--accent); font-size: 24px; }
+  .row { border: 2px solid #fff; border-radius: 10px; padding: 10px; }
+  .label { font-size: 24px; color: var(--dim); }
+  .value { font-family: var(--title); font-size: 28px; margin-top: 6px; }
+  #ball { width: 24px; height: 24px; background: var(--accent);
+    position: relative; left: 50%; transition: transform 60ms linear; }
+  #pad { height: 110px; position: relative; overflow: hidden; }
+  small { color: var(--dim); font-size: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Test controlli</h1>
+  <div class="row"><div class="label">rotella</div><div class="value" id="wheel">0</div></div>
+  <div class="row"><div class="label">tasto</div><div class="value" id="button">–</div></div>
+  <div class="row" id="pad"><div class="label">inclina l'R1</div><div id="ball"></div></div>
+  <small>Tieni premuto il tasto: l'R1 parla. Indietro: torna alla home.</small>
+</main>
+<script>
+  let count = 0;
+  const $ = id => document.getElementById(id);
+
+  r1.on('wheel', e => {
+    count += e.dir === 'up' ? 1 : -1;
+    $('wheel').textContent = count;
+    r1.vibrate(8);
+  });
+
+  r1.on('button', e => {
+    $('button').textContent = e.type;
+    if (e.type === 'longpress') r1.speak(`La rotella è a ${count}`);
+  });
+
+  r1.motion(true);
+  r1.on('motion', e => {
+    if (e.kind !== 'accel') return;
+    const x = Math.max(-1, Math.min(1, -e.x / 9.8)) * 150;
+    const y = Math.max(-1, Math.min(1, e.y / 9.8)) * 30 + 20;
+    $('ball').style.transform = `translate(${x - 14}px, ${y}px)`;
+  });
+</script>
+</body>
+</html>

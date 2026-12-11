@@ -1,0 +1,58 @@
+/* Shared look for the launcher and every mini-app (from the Figma file "R1-App").
+   Include with:
+   <link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+   Fonts: Press Start 2P (titles) and VT323 (text), Google Fonts, SIL OFL 1.1 (see fonts/).
+   Icons: Pixel Icon Library by HackerNoon, CC BY 4.0 (see icons/LICENSE.txt):
+   <i class="px" style="--px:url(/assets/ui/icons/cog.svg)"></i>, coloured with currentColor. */
+@font-face { font-family: 'Press Start 2P'; src: url(fonts/PressStart2P-Regular.ttf) format('truetype'); font-display: block; }
+@font-face { font-family: 'VT323'; src: url(fonts/VT323-Regular.ttf) format('truetype'); font-display: block; }
+
+:root {
+  --bg: #000; --fg: #fff; --dim: #9a9a9a; --line: #fff;
+  --accent: #00a1ff;
+  --title: 'Press Start 2P', monospace;
+  --text: 'VT323', monospace;
+  --radius: 10px; --border: 2px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--text); font-size: 28px;
+  line-height: 1.15; -webkit-user-select: none; user-select: none; -webkit-font-smoothing: none; }
+button, input, select, textarea { font-family: var(--text); font-size: 28px; }
+h1, h2, h3, .title { font-family: var(--title); font-weight: normal; line-height: 1.5; }
+/* Press Start 2P is drawn on an 8 px grid: use 8/16/24/32/72 px so every font pixel is a whole screen pixel
+   (other sizes leave uneven strokes and stray dots), and line-height 1.5 so wrapped lines never touch */
+.pxfont { font-family: var(--title); line-height: 1.5; }
+
+/* page title, as the app name in the Figma notification card */
+.r1-h1 { font-family: var(--title); font-size: 24px; line-height: 1.5; color: var(--accent); margin: 0; padding: 30px 30px 10px; font-weight: normal; }
+
+/* card: 2px border, radius 10, padding 10 */
+.r1-card { border: var(--border) solid var(--c, var(--accent)); border-radius: var(--radius); padding: 10px; background: transparent; }
+.r1-card.sel, .r1-btn.sel { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+/* button: like a menu item */
+.r1-btn { font-family: var(--text); font-size: 32px; color: var(--fg); background: var(--bg);
+  border: var(--border) solid var(--fg); border-radius: var(--radius); padding: 8px 16px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px; }
+.r1-btn.primary { background: var(--fg); color: var(--bg); }
+.r1-btn.danger { border-color: #ff4d4d; color: #ff4d4d; }
+.r1-btn.danger.confirm { background: #ff4d4d; color: var(--bg); }
+
+/* pixel icon, coloured with currentColor */
+.px { display: inline-block; flex: none; width: var(--px-size, 32px); height: var(--px-size, 32px); background: currentColor;
+  -webkit-mask: var(--px) center / contain no-repeat; mask: var(--px) center / contain no-repeat; }
+
+.r1-scroll { overflow-y: auto; scrollbar-width: none; }
+.r1-scroll::-webkit-scrollbar { display: none; }
+
+/* no scrollbars anywhere (the R1 screen is small; the wheel and swipes are enough) */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
+
+/* swipe-to-delete (r1swipe) */
+.r1-sw { position: relative; touch-action: pan-y; }
+.r1-sw > .r1-card { position: relative; z-index: 1; touch-action: pan-y; }
+.r1-sw.swiping > .r1-card:not(.sel) { background: #000; }
+.r1-sw-del { position: absolute; top: 0; bottom: 0; right: 0; width: 86px; border: 0; border-radius: var(--radius);
+  background: #ff4d4d; color: #000; display: flex; align-items: center; justify-content: center; opacity: 0; padding: 0; }
+.r1-sw-del .px { background: #000; }

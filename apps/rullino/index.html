@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  header { padding: 30px 30px 10px; display: flex; justify-content: space-between; align-items: center; height: 86px; }
+  h1 { margin: 0; font-size: 24px; color: var(--accent); }
+  header > span { display: flex; align-items: center; gap: 10px; }
+  #count { font-size: 24px; color: var(--dim); }
+  #wifi { font-size: 28px; padding: 4px 12px; }
+  #wifi .px { --px-size: 24px; }
+  #list { position: absolute; top: 86px; bottom: 0; left: 0; right: 0; overflow-y: auto; padding: 0 30px 40px; scrollbar-width: none; }
+  #list::-webkit-scrollbar { display: none; }
+  h2 { font-family: var(--text); font-size: 28px; color: var(--dim); margin: 14px 0 6px; text-transform: capitalize; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .grid img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 10px; border: 2px solid #333; background: #111; }
+  .grid img.sel { border-color: #fff; outline: 2px solid #fff; }
+  #empty { text-align: center; color: var(--dim); font-size: 32px; padding: 80px 10px; }
+
+  #full { position: absolute; inset: 0; background: #000; display: none; touch-action: none; }
+  #full img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: transform .2s; }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 20px 30px 30px;
+    background: linear-gradient(transparent, rgba(0,0,0,.85) 40%); }
+  #bar button { flex: 1; font-size: 28px; padding: 8px 10px; }
+  #bar button#close { flex: none; width: 64px; }
+  #info { position: absolute; top: 0; left: 0; right: 0; padding: 20px 30px; font-size: 24px;
+    background: linear-gradient(rgba(0,0,0,.7), transparent); display: flex; justify-content: space-between; }
+  #net { position: absolute; inset: 0; background: #000; display: none; flex-direction: column; align-items: center; text-align: center; padding: 30px; }
+  #net h2 { color: var(--accent); font-family: var(--title); font-size: 16px; text-transform: none; margin: 0 0 20px; line-height: 1.5; }
+  #qr { width: 250px; height: 250px; image-rendering: pixelated; border-radius: 10px; background: #fff; }
+  #url { font-size: 24px; color: var(--accent); margin: 10px 0; word-break: break-all; }
+  #net p { font-size: 24px; color: var(--dim); margin: 0; line-height: 1.05; }
+  #bar2 { position: absolute; left: 30px; right: 30px; bottom: 30px; display: flex; }
+  #bar2 { gap: 10px; }
+  #bar2 button { flex: 1; }
+  #wifi.on { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+<header><h1>Rullino</h1><span><span id="count"></span><button id="wifi" class="r1-btn"><i class="px" style="--px:url(/assets/ui/icons/wifi.svg)"></i>Wi-Fi</button></span></header>
+<div id="list"></div>
+<div id="full">
+  <img id="img">
+  <div id="info"><span id="when"></span><span id="pos"></span></div>
+  <div id="bar"><button id="close" class="r1-btn"><i class="px" style="--px:url(/assets/ui/icons/arrow-left.svg)"></i></button><button id="share" class="r1-btn"><i class="px" style="--px:url(/assets/ui/icons/share.svg);--px-size:24px"></i>condividi</button><button id="del" class="r1-btn danger">cancella</button></div>
+</div>
+<div id="net">
+  <h2>Scarica sul telefono o sul Mac</h2>
+  <img id="qr">
+  <div id="url"></div>
+  <p>Inquadra il QR con l'iPhone o scrivi l'indirizzo sul Mac (stessa rete Wi-Fi).
+  Il link è sempre lo stesso e resta attivo anche a schermo spento, finché non tocchi «spegni».</p>
+  <div id="bar2"><button id="netoff" class="r1-btn danger">spegni</button><button id="netclose" class="r1-btn primary">ok</button></div>
+</div>
+<script>
+  const FOLDER = 'Rullino';
+  const $ = id => document.getElementById(id);
+  let photos = [], sel = 0, confirmT;
+
+  const timeOf = n => { const m = n.match(/(\d{12,})\.jpg$/); return m ? +m[1] : 0; };
+  const dayLabel = t => {
+    const d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
+    const diff = Math.round((today - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+    if (diff === 0) return 'oggi';
+    if (diff === 1) return 'ieri';
+    return d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  };
+  const src = n => `/photos/${FOLDER}/${n}`;
+  const isFull = () => $('full').style.display === 'block';
+
+  function load() {
+    photos = r1.photos(FOLDER).sort((a, b) => timeOf(b) - timeOf(a));
+    sel = Math.min(sel, Math.max(0, photos.length - 1));
+    $('count').textContent = photos.length ? `${photos.length} foto` : '';
+    const list = $('list'); list.innerHTML = '';
+    if (!photos.length) { list.innerHTML = '<div id="empty">Nessuna foto.<br>Scatta con l\'app Camera</div>'; return; }
+    let grid, last = '';
+    photos.forEach((n, i) => {
+      const label = dayLabel(timeOf(n));
+      if (label !== last) {
+        last = label;
+        const h = document.createElement('h2'); h.textContent = label; list.appendChild(h);
+        grid = document.createElement('div'); grid.className = 'grid'; list.appendChild(grid);
+      }
+      const img = document.createElement('img');
+      img.src = src(n); img.loading = 'lazy'; img.dataset.i = i;
+      img.onclick = () => { sel = i; mark(); openFull(); };
+      grid.appendChild(img);
+    });
+    mark();
+  }
+  function mark() {
+    document.querySelectorAll('.grid img').forEach(im => im.classList.toggle('sel', +im.dataset.i === sel));
+    document.querySelector(`.grid img[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function openFull() { $('full').style.display = 'block'; showFull(); }
+  function showFull() {
+    const n = photos[sel]; if (!n) return closeFull();
+    $('img').src = src(n);
+    const t = timeOf(n);
+    $('when').textContent = t ? `${dayLabel(t)} · ${new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` : '';
+    $('pos').textContent = `${sel + 1}/${photos.length}`;
+    resetDel();
+  }
+  function closeFull() { $('full').style.display = 'none'; resetDel(); mark(); }
+  function go(step) {
+    const next = Math.max(0, Math.min(photos.length - 1, sel + step));
+    if (next === sel) { r1.vibrate(8); return; }
+    sel = next; r1.vibrate(10);
+    isFull() ? showFull() : mark();
+  }
+
+  function resetDel() { clearTimeout(confirmT); $('del').textContent = 'cancella'; $('del').className = 'r1-btn danger'; }
+  $('del').onclick = () => {
+    if (!$('del').classList.contains('confirm')) {   // first tap asks to confirm
+      $('del').textContent = 'sicuro?'; $('del').className = 'r1-btn danger confirm';
+      confirmT = setTimeout(resetDel, 3000); return;
+    }
+    r1.deletePhoto(FOLDER, photos[sel]); r1.vibrate(40);
+    load();
+    photos.length ? showFull() : closeFull();
+  };
+  $('close').onclick = closeFull;
+  $('share').onclick = () => { r1.vibrate(15); r1.sharePhoto(FOLDER, photos[sel]); };
+
+  // Wi-Fi download page (QR code)
+  $('wifi').onclick = () => {
+    const r = r1.startPhotoServer(FOLDER);
+    $('net').style.display = 'flex';
+    if (r.error) { $('qr').style.display = 'none'; $('url').textContent = r.error; $('netoff').style.display = 'none'; paintWifi(); return; }
+    $('qr').style.display = 'block'; $('qr').src = r.qr; $('url').textContent = r.url.replace(/^http:\/\//, '');
+    $('netoff').style.display = ''; paintWifi();
+  };
+  const paintWifi = () => $('wifi').classList.toggle('on', !!r1.photoServerState().active);
+  const closeNet = () => { $('net').style.display = 'none'; paintWifi(); };
+  $('netclose').onclick = closeNet;
+  $('netoff').onclick = () => { r1.vibrate(30); r1.stopPhotoServer(); closeNet(); };
+
+  // full view: swipe left/right = next/previous photo
+  let t0 = null;
+  $('img').addEventListener('pointerdown', e => t0 = { x: e.clientX, y: e.clientY });
+  $('img').addEventListener('pointerup', e => {
+    if (!t0) return;
+    const dx = e.clientX - t0.x, dy = e.clientY - t0.y; t0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  });
+
+  r1.on('wheel', e => go(e.dir === 'down' ? 1 : -1));
+  r1.on('back', () => { if ($('net').style.display === 'flex') closeNet(); else if (isFull()) closeFull(); else r1.home(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); paintWifi(); } });
+  load(); paintWifi();
+</script>
+</body>
+</html>

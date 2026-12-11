@@ -1,0 +1,10 @@
+{
+  "_": "Colore di ogni app per bordi e titoli delle notifiche (chiave: pacchetto Android). Le app non in lista hanno un colore stabile dal nome.",
+  "gmail-imap": "#ea4335",
+  "com.google.android.gm": "#ea4335",
+  "com.openai.chatgpt": "#10a37f",
+  "gemini": "#4f8cff",
+  "com.anthropic.claude": "#d97757",
+  "com.whatsapp": "#25d366",
+  "org.telegram.messenger": "#2aabee"
+}

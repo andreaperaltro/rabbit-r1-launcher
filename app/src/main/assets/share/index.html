@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Rullino · R1</title>
+<link rel="preload" href="/_/f/PressStart2P-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="/_/f/VT323-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<style>
+@font-face { font-family: 'Press Start 2P'; src: url(/_/f/PressStart2P-Regular.ttf) format('truetype'); font-display: block; }
+@font-face { font-family: 'VT323'; src: url(/_/f/VT323-Regular.ttf) format('truetype'); font-display: block; }
+:root { --bg:#000; --fg:#fff; --dim:#9a9a9a; --accent:#00a1ff; --r:10px;
+  --title:'Press Start 2P',monospace; --text:'VT323',monospace;
+  --st: env(safe-area-inset-top); --sb: env(safe-area-inset-bottom); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 24px/1.15 var(--text); -webkit-font-smoothing: none; }
+body { padding-bottom: calc(110px + var(--sb)); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.px { display: inline-block; flex: none; width: var(--s, 24px); height: var(--s, 24px); background: currentColor;
+  -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 6px 14px;
+  border: 2px solid var(--fg); border-radius: var(--r); background: var(--bg); color: var(--fg); font-size: 24px; white-space: nowrap; }
+.btn.primary { background: var(--fg); color: var(--bg); }
+.btn.accent { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .4; }
+
+header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: calc(16px + var(--st)) 16px 12px;
+  display: flex; align-items: center; gap: 12px; }
+h1 { font: 16px/1.5 var(--title); color: var(--accent); margin: 0; flex: 1; text-transform: uppercase; }
+#count { color: var(--dim); }
+
+.day { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 18px 16px 8px; }
+.day h2 { font: 24px/1.15 var(--text); margin: 0; color: var(--dim); font-weight: normal; }
+.day h2::first-letter { text-transform: uppercase; }
+.day button { color: var(--accent); font-size: 22px; display: none; }
+body.sel .day button { display: inline; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; padding: 0 4px; }
+.cell { position: relative; aspect-ratio: 3/4; overflow: hidden; border-radius: 4px; background: #111; }
+.cell img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .15s; }
+.cell .ck { position: absolute; right: 6px; top: 6px; width: 28px; height: 28px; border: 2px solid var(--fg); border-radius: 50%;
+  background: rgba(0,0,0,.35); display: none; }
+body.sel .cell .ck { display: block; }
+.cell.on .ck { border: 0; background: var(--accent); }
+.cell.on .ck::after { content: ''; position: absolute; inset: 5px; background: #000;
+  -webkit-mask: url(/_/i/check.svg) center / contain no-repeat; mask: url(/_/i/check.svg) center / contain no-repeat; }
+.cell.on img { transform: scale(.9); border-radius: 4px; }
+.empty { padding: 40px 16px; color: var(--dim); }
+
+/* bottom bar */
+#bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--bg); border-top: 2px solid var(--fg);
+  padding: 12px 16px calc(12px + var(--sb)); display: flex; gap: 10px; align-items: center; }
+#bar .grow { flex: 1; color: var(--dim); font-size: 20px; line-height: 1.1; }
+#bar .sel-only { display: none; }
+body.sel #bar .sel-only { display: inline-flex; }
+body.sel #bar .nosel-only { display: none; }
+
+/* viewer */
+#view { position: fixed; inset: 0; z-index: 10; background: #000; display: none; touch-action: none; overflow: hidden; }
+#view.open { display: block; }
+#track { position: absolute; inset: 0; will-change: transform; }
+.slide { position: absolute; top: 0; bottom: 0; width: 100%; display: flex; align-items: center; justify-content: center;
+  background: center / contain no-repeat; }
+.slide img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; -webkit-touch-callout: default; }
+#vtop, #vbot { position: absolute; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+  background: rgba(0,0,0,.6); transition: opacity .2s; }
+#vtop { top: 0; padding-top: calc(12px + var(--st)); }
+#vbot { bottom: 0; padding-bottom: calc(12px + var(--sb)); justify-content: space-between; }
+#view.bare #vtop, #view.bare #vbot { opacity: 0; pointer-events: none; }
+#vtop .grow { flex: 1; text-align: center; }
+#vwhen { color: var(--dim); }
+.ibtn { width: 48px; height: 48px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--fg); border-radius: var(--r); }
+.hint { color: var(--dim); font-size: 20px; }
+
+/* sheet */
+#sheet { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.7); display: none; align-items: flex-end; }
+#sheet.open { display: flex; }
+#sheet .box { width: 100%; max-height: 88vh; overflow-y: auto; background: #000; border-top: 2px solid var(--accent); padding: 20px 16px calc(20px + var(--sb)); display: flex; flex-direction: column; gap: 12px; }
+#sheet h3 { font: 16px/1.5 var(--title); color: var(--accent); margin: 0 0 4px; }
+#sheet p { margin: 0; color: var(--dim); font-size: 21px; }
+#sheet p b { font-weight: normal; color: var(--fg); }
+#sheet .btn { width: 100%; justify-content: flex-start; text-decoration: none; }
+
+#toast { position: fixed; left: 16px; right: 16px; top: calc(16px + var(--st)); z-index: 30; border: 2px solid var(--accent);
+  border-radius: var(--r); background: #000; padding: 10px 14px; display: none; }
+#toast.open { display: block; }
+#off { position: fixed; inset: 0; z-index: 40; background: #000; display: none; padding: calc(40px + var(--st)) 24px; }
+#off.open { display: block; }
+#off h1 { margin-bottom: 20px; }
+</style>
+</head>
+<body>
+<header><h1>Rullino</h1><span id="count"></span>
+  <button id="selBtn" class="btn">seleziona</button></header>
+<main id="main"></main>
+
+<div id="bar">
+  <span class="grow nosel-only" id="tip">tocca una foto per aprirla</span>
+  <button class="btn nosel-only" id="zipAll"><i class="px" style="--i:url(/_/i/archive.svg)"></i>tutte</button>
+  <span class="grow sel-only" id="nsel">0 selezionate</span>
+  <button class="btn sel-only" id="allBtn">tutte</button>
+  <button class="btn primary sel-only" id="saveBtn" disabled><i class="px" style="--i:url(/_/i/download.svg)"></i>salva</button>
+</div>
+
+<div id="view">
+  <div id="track"></div>
+  <div id="vtop">
+    <button class="ibtn" id="vclose" aria-label="chiudi"><i class="px" style="--i:url(/_/i/times.svg)"></i></button>
+    <div class="grow"><div id="vpos"></div><div id="vwhen"></div></div>
+    <span style="width:48px"></span>
+  </div>
+  <div id="vbot">
+    <button class="ibtn" id="vprev" aria-label="precedente"><i class="px" style="--i:url(/_/i/arrow-left.svg)"></i></button>
+    <button class="btn primary" id="vdl"><i class="px" style="--i:url(/_/i/download.svg)"></i><span id="vdlt">scarica</span></button>
+    <button class="ibtn" id="vnext" aria-label="successiva"><i class="px" style="--i:url(/_/i/arrow-right.svg)"></i></button>
+  </div>
+</div>
+
+<div id="sheet"><div class="box" id="sbox"></div></div>
+<div id="toast"></div>
+<div id="off"><h1>R1 offline</h1><p>L'R1 non sta condividendo le foto in questo momento.</p>
+  <p style="color:var(--dim)">Sull'R1 apri <span style="color:var(--accent)">Rullino → Wi-Fi</span>, poi ricarica questa pagina.</p>
+  <p><button class="btn" onclick="location.reload()"><i class="px" style="--i:url(/_/i/refresh.svg)"></i>ricarica</button></p></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const BASE = location.pathname.replace(/[^/]*$/, '');          // /<token>/
+const SECURE = window.isSecureContext && location.protocol === 'https:';
+const CAN_SHARE = SECURE && !!navigator.canShare &&
+  (() => { try { return navigator.canShare({ files: [new File([''], 'a.jpg', { type: 'image/jpeg' })] }); } catch (e) { return false; } })();
+let photos = [], httpsPort = 0, httpPort = 0;
+const chosen = new Set();
+let cur = 0;
+
+function toast(t, ms = 2500) { const e = $('toast'); e.textContent = t; e.classList.add('open'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('open'), ms); }
+const dayKey = t => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
+const dayName = t => {
+  const d = new Date(t), today = new Date(), y = new Date(Date.now() - 864e5);
+  if (dayKey(t) === dayKey(+today)) return 'oggi';
+  if (dayKey(t) === dayKey(+y)) return 'ieri';
+  return d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+};
+const when = t => new Date(t).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+async function load() {
+  let r;
+  try { r = await fetch(BASE + 'api/list', { cache: 'no-store' }); } catch (e) { offline(); return; }
+  if (!r.ok) { location.reload(); return; }
+  const j = await r.json();
+  photos = j.photos; httpsPort = j.httpsPort; httpPort = j.httpPort;
+  for (const n of [...chosen]) if (!photos.some(p => p.n === n)) chosen.delete(n);
+  render();
+  const m = location.hash.match(/sel=([^&]*)/);
+  if (m) {
+    decodeURIComponent(m[1]).split(',').forEach(n => photos.some(p => p.n === n) && chosen.add(n));
+    history.replaceState(null, '', location.pathname);
+    if (chosen.size) { setSel(true); save(); }
+  }
+}
+function offline() { $('off').classList.add('open'); }
+setInterval(() => { if (!document.hidden) fetch(BASE + 'api/ping', { cache: 'no-store' }).then(r => { if (r.ok) $('off').classList.remove('open'); }, offline); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+
+function render() {
+  $('count').textContent = photos.length ? photos.length + ' foto' : '';
+  const main = $('main'); main.innerHTML = '';
+  if (!photos.length) { main.innerHTML = '<div class="empty">Nessuna foto nel rullino.</div>'; return; }
+  let grid, key;
+  photos.forEach((p, i) => {
+    const k = dayKey(p.t);
+    if (k !== key) {
+      key = k;
+      const h = document.createElement('div'); h.className = 'day';
+      h.innerHTML = '<h2></h2><button>seleziona giorno</button>';
+      h.querySelector('h2').textContent = dayName(p.t);
+      const kk = k;
+      h.querySelector('button').onclick = () => {
+        const day = photos.filter(q => dayKey(q.t) === kk).map(q => q.n);
+        const all = day.every(n => chosen.has(n));
+        day.forEach(n => all ? chosen.delete(n) : chosen.add(n)); paintSel();
+      };
+      main.appendChild(h);
+      grid = document.createElement('div'); grid.className = 'grid'; main.appendChild(grid);
+    }
+    const c = document.createElement('div'); c.className = 'cell'; c.dataset.n = p.n;
+    c.innerHTML = '<img loading="lazy" decoding="async" alt=""><span class="ck"></span>';
+    c.firstChild.src = BASE + 't/' + encodeURIComponent(p.n);
+    c.onclick = () => {
+      if (document.body.classList.contains('sel')) { chosen.has(p.n) ? chosen.delete(p.n) : chosen.add(p.n); paintSel(); }
+      else openView(i);
+    };
+    grid.appendChild(c);
+  });
+  paintSel();
+}
+
+// ---------- select mode ----------
+function setSel(on) {
+  document.body.classList.toggle('sel', on);
+  $('selBtn').textContent = on ? 'fine' : 'seleziona';
+  if (!on) chosen.clear();
+  paintSel();
+}
+function paintSel() {
+  document.querySelectorAll('.cell').forEach(c => c.classList.toggle('on', chosen.has(c.dataset.n)));
+  $('nsel').textContent = chosen.size + (chosen.size === 1 ? ' selezionata' : ' selezionate');
+  $('saveBtn').disabled = !chosen.size;
+  $('allBtn').textContent = chosen.size === photos.length && photos.length ? 'nessuna' : 'tutte';
+}
+$('selBtn').onclick = () => setSel(!document.body.classList.contains('sel'));
+$('allBtn').onclick = () => { if (chosen.size === photos.length) chosen.clear(); else photos.forEach(p => chosen.add(p.n)); paintSel(); };
+$('saveBtn').onclick = () => save();
+$('zipAll').onclick = () => { photos.forEach(p => chosen.add(p.n)); setSel(true); save(); };
+
+// ---------- saving ----------
+const selected = () => photos.filter(p => chosen.has(p.n)).map(p => p.n);
+const zipUrl = names => BASE + 'zip?f=' + encodeURIComponent(names.join(','));
+function secureUrl(names) {
+  return 'https://' + location.hostname + ':' + httpsPort + BASE + (names ? '#sel=' + encodeURIComponent(names.join(',')) : '');
+}
+function download(url) { const a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }
+
+async function fetchFiles(names, onStep) {
+  const files = [];
+  for (const n of names) {
+    const r = await fetch(BASE + 'p/' + encodeURIComponent(n));
+    files.push(new File([await r.blob()], n, { type: 'image/jpeg' }));
+    onStep && onStep(files.length);
+  }
+  return files;
+}
+
+function sheet(html) { $('sbox').innerHTML = html; $('sheet').classList.add('open'); }
+function closeSheet() { $('sheet').classList.remove('open'); }
+$('sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
+
+async function save(names = selected()) {
+  if (!names.length) return;
+  const n = names.length, label = n === 1 ? '1 foto' : n + ' foto';
+  if (CAN_SHARE) {
+    // iOS wants navigator.share() right after a tap: prepare the files first, then a second tap shares them
+    sheet(`<h3>Salva in Foto</h3><p id="prep">preparo ${label}…</p>
+      <button class="btn primary" id="go" disabled><i class="px" style="--i:url(/_/i/share.svg)"></i>salva ${label}</button>
+      <button class="btn" id="zip"><i class="px" style="--i:url(/_/i/archive.svg)"></i>scarica ZIP (app File)</button>
+      <button class="btn" id="x">annulla</button>`);
+    $('x').onclick = closeSheet; $('zip').onclick = () => { closeSheet(); download(zipUrl(names)); };
+    let files;
+    try { files = await fetchFiles(names, k => { const p = $('prep'); if (p) p.textContent = `preparo ${k}/${n}…`; }); }
+    catch (e) { $('prep').textContent = 'errore nello scaricare dall\'R1'; return; }
+    if (!$('go')) return;
+    $('prep').textContent = 'Tocca il pulsante, poi «Salva immagini».';
+    $('go').disabled = false;
+    $('go').onclick = async () => {
+      try { await navigator.share({ files }); closeSheet(); toast('fatto'); }
+      catch (e) { if (e.name !== 'AbortError') toast('condivisione non riuscita: prova lo ZIP'); }
+    };
+    return;
+  }
+  // plain http page: Safari cannot save to Photos from here. Either the R1's https page (needs its
+  // certificate, installed once) or an iOS Shortcut that downloads the photos and saves them.
+  sheet(`<h3>Salva ${label}</h3>
+      ${httpsPort ? '<button class="btn primary" id="sec"><i class="px" style="--i:url(/_/i/image.svg)"></i>salva in Foto</button>' : ''}
+      <button class="btn" id="sc"><i class="px" style="--i:url(/_/i/bolt.svg)"></i>salva con Comandi</button>
+      <button class="btn" id="zip"><i class="px" style="--i:url(/_/i/archive.svg)"></i>scarica ZIP (va in app File)</button>
+      ${n === 1 ? '<button class="btn" id="one"><i class="px" style="--i:url(/_/i/download.svg)"></i>scarica la foto (va in app File)</button>' : ''}
+      <button class="btn" id="x">annulla</button>`);
+  $('x').onclick = closeSheet;
+  $('zip').onclick = () => { closeSheet(); download(zipUrl(names)); toast('lo ZIP è in File → Download'); };
+  $('sc').onclick = () => shortcut(names);
+  if ($('sec')) $('sec').onclick = async () => {
+    if (await httpsTrusted()) location.href = secureUrl(names); else setup(names);
+  };
+  if ($('one')) $('one').onclick = () => { closeSheet(); download(BASE + 'd/' + encodeURIComponent(names[0])); };
+}
+
+// Does the iPhone already trust the R1's certificate? (then the https page loads without warnings)
+async function httpsTrusted() {
+  if (!httpsPort) return false;
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), 2500);
+  try { await fetch(secureUrl().replace(/#.*$/, '') + 'api/ping', { mode: 'no-cors', cache: 'no-store', signal: c.signal }); return true; }
+  catch (e) { return false; } finally { clearTimeout(t); }
+}
+
+// one-time setup: install the R1 certificate on the iPhone
+function setup(names) {
+  sheet(`<h3>Una volta sola</h3>
+    <p>Per salvare dritto in Foto l'iPhone deve fidarsi dell'R1. Bastano 4 passi:</p>
+    <p><b>1.</b> Tocca «scarica certificato» qui sotto e poi «Consenti».</p>
+    <p><b>2.</b> Apri <b>Impostazioni</b> → in alto <b>Profilo scaricato</b> (oppure Generali → VPN e gestione dispositivi) → <b>Installa</b>.</p>
+    <p><b>3.</b> <b>Impostazioni → Generali → Info → Impostazioni certificati attendibili</b> → attiva <b>R1 Rullino (casa)</b>.</p>
+    <p><b>4.</b> Torna qui e tocca «fatto».</p>
+    <a class="btn primary" id="crt" href="${BASE}R1-certificato.crt"><i class="px" style="--i:url(/_/i/download.svg)"></i>scarica certificato</a>
+    <button class="btn" id="done"><i class="px" style="--i:url(/_/i/check.svg)"></i>fatto, salva in Foto</button>
+    <button class="btn" id="x">annulla</button>`);
+  $('x').onclick = closeSheet;
+  $('done').onclick = async () => {
+    if (await httpsTrusted()) location.href = secureUrl(names);
+    else toast('l\'iPhone non si fida ancora del certificato: controlla il passo 3', 4000);
+  };
+}
+
+// iOS Shortcut "R1 Foto": gets a list of photo addresses and saves each one to Photos
+function shortcut(names) {
+  const origin = 'http://' + location.hostname + ':' + (httpPort || location.port);
+  const urls = names.map(n => origin + BASE + 'p/' + encodeURIComponent(n)).join('\n');
+  sheet(`<h3>Salva con Comandi</h3>
+    <button class="btn primary" id="run"><i class="px" style="--i:url(/_/i/bolt.svg)"></i>avvia «R1 Foto» (${countLabel(names)})</button>
+    <p>La prima volta crea il comando nell'app <b>Comandi</b>: <b>+</b> → nome <b>R1 Foto</b>, poi aggiungi in ordine:</p>
+    <p><b>1.</b> «Dividi testo» → Input comando, per <b>Nuove righe</b><br>
+       <b>2.</b> «Ripeti con ognuno» su Testo diviso<br>
+       <b>3.</b> dentro: «Ottieni contenuti dell'URL» → Elemento ripetizione<br>
+       <b>4.</b> dentro: «Salva nell'album foto» → Contenuti dell'URL<br>
+       Nelle impostazioni del comando (ⓘ) attiva «Ricevi input da: Testo».</p>
+    <button class="btn" id="x">chiudi</button>`);
+  $('x').onclick = closeSheet;
+  $('run').onclick = () => { location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('R1 Foto') + '&input=text&text=' + encodeURIComponent(urls); };
+}
+const countLabel = names => names.length === 1 ? '1 foto' : names.length + ' foto';
+
+// ---------- viewer: fullscreen, swipe between photos ----------
+const track = $('track');
+let W = innerWidth;
+function slide(i, pos) {
+  const d = document.createElement('div'); d.className = 'slide'; d.style.left = (pos * 100) + '%';
+  if (i >= 0 && i < photos.length) {
+    const n = encodeURIComponent(photos[i].n);
+    d.style.backgroundImage = `url(${BASE}t/${n})`;
+    const img = new Image(); img.decoding = 'async'; img.alt = '';
+    img.onload = () => { d.style.backgroundImage = 'none'; };
+    img.src = BASE + 'p/' + n; d.appendChild(img);
+  }
+  return d;
+}
+function paintView() {
+  track.style.transition = 'none'; track.style.transform = 'translateX(0)';
+  track.innerHTML = ''; [-1, 0, 1].forEach(o => track.appendChild(slide(cur + o, o)));
+  const p = photos[cur];
+  $('vpos').textContent = (cur + 1) + ' / ' + photos.length;
+  $('vwhen').textContent = when(p.t);
+  $('vprev').style.visibility = cur > 0 ? 'visible' : 'hidden';
+  $('vnext').style.visibility = cur < photos.length - 1 ? 'visible' : 'hidden';
+  $('vdlt').textContent = CAN_SHARE ? 'salva in Foto' : 'scarica';
+}
+function openView(i) { cur = i; $('view').classList.add('open'); $('view').classList.remove('bare'); paintView(); history.pushState({ v: 1 }, ''); }
+function closeView() { $('view').classList.remove('open'); track.innerHTML = ''; }
+addEventListener('popstate', () => { if ($('view').classList.contains('open')) closeView(); });
+$('vclose').onclick = () => history.back();
+function step(d) {
+  const to = cur + d;
+  if (to < 0 || to >= photos.length) { animate(0); return; }
+  track.style.transition = 'transform .22s cubic-bezier(.2,0,0,1)';
+  track.style.transform = `translateX(${-d * W}px)`;
+  setTimeout(() => { cur = to; paintView(); }, 220);
+}
+function animate(x) { track.style.transition = 'transform .22s cubic-bezier(.2,0,0,1)'; track.style.transform = `translateX(${x}px)`; }
+$('vprev').onclick = e => { e.stopPropagation(); step(-1); };
+$('vnext').onclick = e => { e.stopPropagation(); step(1); };
+$('vdl').onclick = e => {
+  e.stopPropagation();
+  const n = photos[cur].n;
+  if (CAN_SHARE) save([n]);
+  else download(BASE + 'd/' + encodeURIComponent(n));
+};
+let t0 = null;
+$('view').addEventListener('touchstart', e => {
+  if (e.touches.length !== 1 || e.target.closest('button')) { t0 = null; return; }
+  W = innerWidth; t0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dx: 0, dy: 0 };
+  track.style.transition = 'none';
+}, { passive: true });
+$('view').addEventListener('touchmove', e => {
+  if (!t0) return;
+  t0.dx = e.touches[0].clientX - t0.x; t0.dy = e.touches[0].clientY - t0.y;
+  let dx = t0.dx;
+  if ((cur === 0 && dx > 0) || (cur === photos.length - 1 && dx < 0)) dx /= 3;     // rubber band at the ends
+  track.style.transform = `translateX(${dx}px)`;
+  e.preventDefault();
+}, { passive: false });
+$('view').addEventListener('touchend', () => {
+  if (!t0) return;
+  const { dx, dy } = t0, v = Math.abs(dx) / Math.max(1, Date.now() - t0.t); t0 = null;
+  if (Math.abs(dx) < 10 && Math.abs(dy) < 10) { $('view').classList.toggle('bare'); return; }   // tap = show/hide the bars
+  if (dy > 120 && Math.abs(dy) > Math.abs(dx) * 1.5) { history.back(); return; }            // swipe down = close
+  if (Math.abs(dx) > W * 0.25 || (v > 0.4 && Math.abs(dx) > 30)) step(dx < 0 ? 1 : -1); else animate(0);
+});
+addEventListener('keydown', e => {
+  if (!$('view').classList.contains('open')) return;
+  if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') history.back();
+});
+// mouse (Mac): click toggles the bars
+$('view').addEventListener('click', e => { if (!('ontouchstart' in window) && !e.target.closest('button')) $('view').classList.toggle('bare'); });
+
+
+document.fonts.ready.then(load);
+// already trusted (certificate installed)? then go to the secure page, where «Salva in Foto» works
+if (!SECURE) setTimeout(async () => { if (httpsPort && await httpsTrusted()) location.replace(secureUrl()); }, 800);
+</script>
+</body>
+</html>

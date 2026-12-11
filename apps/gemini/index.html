@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  :root { --g: #4f8cff; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 30px 30px 10px; }
+  header h1 { margin: 0; font-family: var(--title); font-size: 24px; line-height: 1.5; color: var(--g); font-weight: normal; }
+  .hbtns { display: flex; gap: 10px; }
+  .hb { font-size: 24px; padding: 2px 12px; border: 2px solid #fff; border-radius: 10px; }
+  #chat { position: absolute; top: 86px; bottom: 150px; left: 0; right: 0; overflow-y: auto; padding: 0 30px 10px;
+    scrollbar-width: none; scroll-behavior: smooth; }
+  #chat::-webkit-scrollbar { display: none; }
+  .msg { border: 2px solid var(--c); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  .msg .who { font-family: var(--title); font-size: 16px; line-height: 1.5; color: var(--c); margin-bottom: 4px; }
+  .msg .tx { font-size: 28px; line-height: 1.15; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.me { --c: #fff; margin-left: 40px; }
+  .msg.ai { --c: var(--g); margin-right: 20px; }
+  .msg.err { --c: #ff6b5a; }
+  #hello { color: var(--dim); font-size: 28px; line-height: 1.15; padding-top: 10px; }
+  #hello b { color: #fff; font-weight: normal; }
+  /* bottom: state + listening bars */
+  #foot { position: absolute; left: 0; right: 0; bottom: 0; height: 150px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px; background: linear-gradient(transparent, #000 30%); }
+  #bars { display: flex; gap: 6px; height: 48px; align-items: center; }
+  #bars i { width: 12px; height: 12px; background: var(--g); display: block; transition: height .08s; }
+  #bars.idle i { background: #444; }
+  #bars.think i { animation: blink 1s infinite steps(2); }
+  #bars.think i:nth-child(2) { animation-delay: .15s } #bars.think i:nth-child(3) { animation-delay: .3s }
+  #bars.think i:nth-child(4) { animation-delay: .45s } #bars.think i:nth-child(5) { animation-delay: .6s }
+  @keyframes blink { 50% { opacity: .2 } }
+  #state { font-size: 28px; line-height: 1; text-align: center; }
+  /* setup / offline */
+  .page { position: absolute; inset: 0; background: #000; overflow-y: auto; padding: 30px; display: none; scrollbar-width: none; }
+  .page.show { display: block; }
+  .page h1 { margin: 0 0 16px; font-family: var(--title); font-size: 24px; line-height: 1.5; color: var(--g); font-weight: normal; }
+  .card { border: 2px solid #fff; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  ol { margin: 0; padding-left: 26px; font-size: 24px; color: #ddd; line-height: 1.15; }
+  ol li + li { margin-top: 6px; }
+  code { color: var(--g); font-family: var(--text); }
+  label { display: block; font-size: 24px; color: var(--dim); margin: 10px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 10px; border: 2px solid #555; background: #000;
+    color: #fff; font-size: 28px; font-family: var(--text); }
+  input:focus { outline: none; border-color: var(--g); }
+  button { width: 100%; padding: 8px 16px; border-radius: 10px; border: 2px solid #fff; font-size: 32px; margin-top: 10px;
+    background: #fff; color: #000; font-family: var(--text); }
+  button.ghost { background: #000; color: #fff; }
+  .small { font-size: 24px; color: var(--dim); margin-top: 8px; line-height: 1.15; }
+</style>
+</head>
+<body>
+<header><h1>Gemini</h1><div class="hbtns"><span class="hb" id="new">nuova</span><span class="hb" id="keyBtn">chiave</span></div></header>
+<div id="chat"><div id="hello">Premi il <b>tasto laterale</b> e parla.<br>Ripremi, o fai una pausa, per mandare.<br>La rotella scorre la chat.</div></div>
+<div id="foot"><div id="bars" class="idle"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div id="state">premi il tasto e parla</div></div>
+
+<div class="page" id="offline">
+  <h1>Serve il Wi-Fi</h1>
+  <div class="card"><div class="small" style="margin-top:0">Gemini funziona solo con internet. L'R1 ora non è connesso.</div>
+    <button class="ghost" id="wifi">Apri impostazioni Wi-Fi</button>
+    <button class="ghost" id="retry">Riprova</button></div>
+</div>
+
+<div class="page" id="setup">
+  <h1>Chiave Gemini</h1>
+  <div class="card">
+    <ol>
+      <li>Dal telefono o dal Mac apri <code>aistudio.google.com/apikey</code> e accedi con Google.</li>
+      <li>Tocca <b>Create API key</b> e copia la chiave (inizia con <code>AIza</code> o <code>AQ.</code>).</li>
+      <li>Scrivila qui sotto. È gratis: c'è un limite di richieste al giorno.</li>
+    </ol>
+    <label for="key">Chiave API</label>
+    <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…">
+    <label for="model">Modello (lascia così se non sai)</label>
+    <input id="model" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="save">Salva</button>
+    <button class="ghost" id="cancel">Indietro</button>
+    <button class="ghost" id="forget" style="display:none">Cancella la chiave</button>
+    <div class="small" id="keyState"></div>
+    <div class="small">La chiave resta solo sull'R1, cifrata. Nel piano gratuito Google può usare le conversazioni per migliorare i suoi prodotti: non dire cose private.</div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SYSTEM = 'Sei un assistente vocale su un piccolo dispositivo tascabile. Rispondi in italiano parlato, breve ' +
+  '(al massimo 3 frasi, salvo richiesta), senza markdown, elenchi, emoji o simboli: il testo viene letto ad alta voce.';
+let history = [];                 // [{ role: 'user'|'model', text }], last turns only
+let state = 'idle';               // idle | rec | think | speak
+
+// ── pages
+function show(page) { ['offline', 'setup'].forEach(p => $(p).classList.toggle('show', p === page)); }
+function check() {
+  const st = r1.geminiStatus();
+  if (!st.configured) { openSetup(); return false; }
+  if (!r1.online()) { show('offline'); return false; }
+  show(null); return true;
+}
+function openSetup() {
+  const st = r1.geminiStatus();
+  $('key').value = ''; $('model').value = st.model || 'gemini-flash-latest';
+  $('keyState').textContent = st.configured ? `Chiave salvata ${st.hint}. Scrivine una nuova per cambiarla.` : 'Nessuna chiave salvata.';
+  $('forget').style.display = st.configured ? 'block' : 'none';
+  $('cancel').style.display = st.configured ? 'block' : 'none';
+  show('setup');
+}
+$('save').onclick = () => {
+  const k = $('key').value.trim(), m = $('model').value.trim();
+  const st = r1.geminiStatus();
+  if (!k && !st.configured) { $('keyState').textContent = 'Scrivi la chiave.'; return; }
+  if (k && (/\s/.test(k) || k.length < 20)) { $('keyState').textContent = 'La chiave non sembra giusta: copiala tutta.'; return; }
+  r1.geminiSetup(k || '', m);
+  if (!k) { /* only the model changed: keep the key */ }
+  $('key').value = ''; r1.vibrate(20); check();
+};
+$('cancel').onclick = () => check();
+$('forget').onclick = () => { r1.geminiForget(); r1.vibrate(30); openSetup(); };
+$('keyBtn').onclick = openSetup;
+$('wifi').onclick = () => r1.openWifiSettings();
+$('retry').onclick = () => check();
+$('new').onclick = () => { history = []; $('chat').innerHTML = ''; $('chat').appendChild(hello); r1.stopSpeaking(); setState('idle'); r1.vibrate(15); };
+const hello = $('hello');
+
+// ── chat cards
+function card(kind, who, text) {
+  hello.remove();
+  const d = document.createElement('div'); d.className = 'msg ' + kind;
+  d.innerHTML = '<div class="who"></div><div class="tx"></div>';
+  d.firstChild.textContent = who; d.lastChild.textContent = text;
+  $('chat').appendChild(d); $('chat').scrollTop = $('chat').scrollHeight;
+  return d;
+}
+function setState(s, text) {
+  state = s;
+  $('bars').className = s === 'rec' ? '' : s === 'think' ? 'think' : s === 'speak' ? '' : 'idle';
+  $('state').textContent = text || { idle: 'premi il tasto e parla', rec: 'ti ascolto… ripremi per mandare',
+    think: 'penso…', speak: 'parlo… premi per fermare' }[s];
+  if (s !== 'rec') [...$('bars').children].forEach(b => b.style.height = '12px');
+}
+
+// ── recording: raw audio -> 16 kHz mono WAV (a format Gemini accepts)
+let rec = null;
+async function startRec() {
+  if (!check()) return;
+  r1.stopSpeaking();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const ac = new AudioContext();
+    const src = ac.createMediaStreamSource(stream);
+    const proc = ac.createScriptProcessor(4096, 1, 1);
+    const chunks = []; const t0 = Date.now(); let lastVoice = 0, heard = false;
+    proc.onaudioprocess = e => {
+      const d = e.inputBuffer.getChannelData(0);
+      chunks.push(new Float32Array(d));
+      let sum = 0; for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
+      const rms = Math.sqrt(sum / d.length), now = Date.now();
+      if (rms > .02) { lastVoice = now; heard = true; }
+      [...$('bars').children].forEach((b, i) => b.style.height = Math.max(12, Math.min(48, rms * 600 * (.6 + .4 * Math.sin(now / 90 + i)))) + 'px');
+      if (heard && now - lastVoice > 1500) stopRec();                 // a pause: send
+      else if (!heard && now - t0 > 7000) stopRec(true);              // nothing said
+      else if (now - t0 > 30000) stopRec();                           // 30 s max
+    };
+    src.connect(proc); proc.connect(ac.destination);
+    rec = { stream, ac, proc, chunks, rate: ac.sampleRate };
+    setState('rec'); r1.vibrate(25);
+  } catch (e) {
+    card('err', 'errore', 'Non riesco a usare il microfono: ' + e.message);
+    setState('idle');
+  }
+}
+function stopRec(cancel) {
+  if (!rec) return;
+  const r = rec; rec = null;
+  r.proc.disconnect(); r.stream.getTracks().forEach(t => t.stop()); r.ac.close();
+  r1.vibrate(15);
+  if (cancel) { setState('idle', 'non ho sentito niente: riprova'); return; }
+  const wav = toWav(r.chunks, r.rate, 16000);
+  ask(wav);
+}
+function toWav(chunks, from, to) {
+  const len = chunks.reduce((n, c) => n + c.length, 0), all = new Float32Array(len);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const ratio = from / to, n = Math.floor(len / ratio), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, to, true); v.setUint32(28, to * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {                       // simple averaging downsample
+    const a = Math.floor(i * ratio), b = Math.min(len, Math.floor((i + 1) * ratio));
+    let s = 0; for (let j = a; j < b; j++) s += all[j]; s /= Math.max(1, b - a);
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true);
+  }
+  const bytes = new Uint8Array(buf); let str = '';
+  for (let i = 0; i < bytes.length; i += 32768) str += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  return btoa(str);
+}
+
+// ── Gemini: audio in, { tu, risposta } out
+async function ask(wavB64) {
+  if (!r1.online()) { show('offline'); setState('idle'); return; }
+  setState('think');
+  const contents = history.map(h => ({ role: h.role, parts: [{ text: h.text }] }));
+  contents.push({ role: 'user', parts: [
+    { inlineData: { mimeType: 'audio/wav', data: wavB64 } },
+    { text: 'Messaggio vocale. Trascrivi cosa ho detto in "tu" e rispondi in "risposta".' }] });
+  const body = {
+    systemInstruction: { parts: [{ text: SYSTEM }] },
+    contents,
+    generationConfig: { maxOutputTokens: 600, temperature: .7, responseMimeType: 'application/json',
+      responseSchema: { type: 'OBJECT', properties: { tu: { type: 'STRING' }, risposta: { type: 'STRING' } }, required: ['tu', 'risposta'] },
+      thinkingConfig: { thinkingBudget: 0 } },
+  };
+  const r = await r1.geminiAsk(body);
+  if (r.status !== 200) { failed(r); return; }
+  let tu = '', risposta = '';
+  try {
+    const j = JSON.parse(r.body);
+    const txt = j.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+    const o = JSON.parse(txt); tu = (o.tu || '').trim(); risposta = (o.risposta || '').trim();
+  } catch (e) { }
+  if (!risposta) { card('err', 'errore', 'Risposta vuota: riprova.'); setState('idle'); return; }
+  card('me', 'tu', tu || '(messaggio vocale)');
+  card('ai', 'gemini', risposta);
+  history.push({ role: 'user', text: tu || '(messaggio vocale)' }, { role: 'model', text: risposta });
+  history = history.slice(-12);                          // last 6 exchanges
+  speak(risposta);
+}
+function failed(r) {
+  const msg = r.status === 429 ? 'Hai raggiunto il limite gratuito di Gemini per ora. Riprova tra un po\' (o domani).'
+    : r.status === 400 && /API_KEY|api key/i.test(r.body) ? 'La chiave non è valida: controllala in "chiave".'
+    : r.status === 401 || r.status === 403 ? 'La chiave non funziona: controllala in "chiave".'
+    : r.status === 503 || r.status === 500 ? 'Gemini è sovraccarico in questo momento. Riprova tra poco.'
+    : r.status === 0 ? 'Non raggiungo Gemini: controlla il Wi-Fi.'
+    : `Errore ${r.status}: riprova.`;
+  card('err', 'errore', msg); setState('idle');
+}
+let speakT;
+function speak(text) {
+  setState('speak'); r1.speak(text, 'it-IT');
+  clearInterval(speakT);
+  let started = false;
+  speakT = setInterval(() => {                            // back to idle when the voice ends
+    const s = r1.speaking(); if (s) started = true;
+    if ((started && !s) || state !== 'speak') { clearInterval(speakT); if (state === 'speak') setState('idle'); }
+  }, 300);
+  setTimeout(() => { if (!started && state === 'speak') setState('idle'); }, 4000);
+}
+
+// ── controls: side button = talk / send / stop the voice; wheel = scroll
+r1.on('button', e => {
+  if (e.type !== 'press') return;
+  if ($('setup').classList.contains('show') || $('offline').classList.contains('show')) { check(); return; }
+  if (state === 'rec') stopRec();
+  else if (state === 'speak') { r1.stopSpeaking(); setState('idle'); }
+  else if (state === 'idle') startRec();
+});
+r1.on('wheel', e => { $('chat').scrollBy(0, e.dir === 'down' ? 120 : -120); });
+r1.on('pause', () => { if (rec) stopRec(true); r1.stopSpeaking(); if (state === 'speak') setState('idle'); });
+r1.on('resume', () => { if (!$('setup').classList.contains('show')) check(); });
+check();
+</script>
+</body>
+</html>

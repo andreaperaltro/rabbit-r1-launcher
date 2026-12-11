@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #f3ead8; overflow: hidden;
+    font-family: var(--text); -webkit-user-select: none; user-select: none; }
+  #view { position: absolute; inset: 0; width: 480px; height: 640px; }
+  #frame { position: absolute; inset: 0; pointer-events: none; border: 0 solid #f4f1ea; transition: border-width .25s; }
+  #frame.instant { border-width: 26px 26px 96px; }
+  #top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between;
+    align-items: center; padding: 20px 30px 30px; background: linear-gradient(rgba(0,0,0,.65), transparent); }
+  #preset { font-family: var(--title); font-size: 16px; line-height: 24px; text-transform: uppercase; }
+  #top, #bottom, #big { will-change: transform; }   /* own layers: no leftover pixels when the text changes */
+  #datebtn { font-size: 28px; padding: 2px 14px; border: 2px solid #f3ead8; border-radius: 10px; opacity: .55; }
+  #datebtn.on { opacity: 1; background: #fff; border-color: #fff; color: #000; }
+  #last { position: absolute; left: 30px; bottom: 24px; width: 48px; height: 64px; object-fit: cover; border-radius: 8px;
+    border: 2px solid #f3ead8; display: none; box-shadow: 0 2px 10px #000; }
+  #lastHit { position: absolute; left: 0; bottom: 0; width: 120px; height: 112px; }   /* big target for the small thumbnail */
+  #flip { position: absolute; right: 30px; bottom: 24px; width: 64px; height: 64px; display: grid; place-items: center;
+    border: 2px solid #f3ead8; border-radius: 10px; background: rgba(0,0,0,.35); }
+  #flip:active { background: #f3ead8; } #flip:active .px { background: #000; }
+  #counter { font-size: 26px; font-weight: 700; padding: 6px 14px; border: 2px solid #f3ead8; border-radius: 10px; }
+  #counter small { font-size: 16px; opacity: .7; }
+  #big { position: absolute; left: 0; right: 0; top: 42%; text-align: center; font-family: var(--title); font-size: 24px; line-height: 1.5;
+    text-transform: uppercase; padding: 0 20px; opacity: 0; transition: opacity .3s; text-shadow: 2px 0 #000, -2px 0 #000, 0 2px #000, 0 -2px #000, 2px 2px #000, -2px -2px #000, 2px -2px #000, -2px 2px #000;
+    pointer-events: none; }
+  #big div { font-family: var(--text); font-size: 30px; text-transform: none; margin-top: 8px; opacity: .9; }
+  #big.show { opacity: 1; }
+  #date { position: absolute; right: 30px; bottom: 106px; font-family: "Courier New", monospace; font-size: 26px; font-weight: 700; color: #ff9a2e;
+    text-shadow: 0 0 6px #ff5a00; letter-spacing: 2px; display: none; pointer-events: none; }
+  #bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 112px; padding: 0 104px 44px; font-size: 24px; line-height: 1.15;
+    display: flex; align-items: flex-end; justify-content: center; text-align: center;
+    background: linear-gradient(transparent, rgba(0,0,0,.7)); opacity: .85; pointer-events: none; }
+  #shutter { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+  #shutter.go { animation: shut .45s ease; }
+  @keyframes shut { 0% { opacity: 0 } 15% { opacity: 1 } 55% { opacity: 1; transform: translateX(0) }
+    100% { opacity: 0; transform: translateX(-60px) } }
+  #err { position: absolute; inset: 0; display: none; place-items: center; padding: 26px; text-align: center; font-size: 28px; }
+
+  /* end of roll + darkroom */
+  .panel { position: absolute; inset: 0; background: #0d0a08; display: none; flex-direction: column; }
+  .panel.show { display: flex; }
+  .panel h2 { margin: 0; padding: 16px 18px 8px; font-size: 26px; color: #ff9a2e; display: flex; justify-content: space-between; align-items: baseline; }
+  .panel h2 small { font-size: 18px; color: #b9ab95; }
+  #grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px 12px 12px;
+    align-content: start; scrollbar-width: none; }
+  #grid img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 4px; border: 3px solid transparent; }
+  #grid img.sel { border-color: #ff9a2e; }
+  .btns { display: flex; gap: 10px; padding: 10px 12px 14px; }
+  .btns button { flex: 1; padding: 15px; font-size: 19px; border: 0; border-radius: 12px; background: #2a221a; color: #f3ead8;
+    font-family: inherit; font-weight: 700; }
+  .btns button.main { background: #ff9a2e; color: #1a0f00; }
+  #full { position: absolute; inset: 0; background: #000; display: none; }
+  #full img { width: 100%; height: 100%; object-fit: contain; }
+  #empty { color: #776b5a; font-size: 20px; text-align: center; padding: 50px 20px; grid-column: 1 / -1; }
+  #endroll p { font-size: 22px; padding: 0 22px; line-height: 1.4; color: #d9ccb6; flex: 1; }
+</style>
+</head>
+<body>
+<canvas id="view" width="480" height="640"></canvas>
+<video id="v" autoplay playsinline muted style="position:absolute;width:2px;height:2px;opacity:0;pointer-events:none"></video>
+<div id="frame"></div>
+<div id="date"></div>
+<div id="top"><span id="preset"></span><span id="datebtn">DATA</span></div>
+<div id="bottom"></div>
+<img id="last" alt="">
+<div id="lastHit"></div>
+<div id="flip"></div>
+<div id="big"></div>
+<div id="shutter"></div>
+<div id="err"></div>
+
+<script>
+// ───────────────────────── film looks (all original, parametric) ─────────────────────────
+// exp: exposure (stops) · con: contrast · sat: saturation · temp: warm(+)/cool(-) · tint: magenta(+)/green(-)
+// fade: lifted blacks · sh/hi: shadow/highlight color tint · grain · gsize: grain size
+// vig: vignette · hal: halation (red glow around lights) · bw: black & white · leak: light leak
+// date: orange date stamp · instant: white frame
+const PRESETS = [
+  { name: 'Calda 400', desc: 'negativo morbido, pelle calda',
+    exp: .1, con: .92, sat: .92, temp: .55, tint: .05, fade: .05, sh: [-.02, .02, .03], hi: [.06, .03, -.03],
+    grain: .07, gsize: 1.4, vig: .35, hal: .15, bw: 0, leak: 0 , p: { label: 'calore', key: 'temp' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Diapositiva', desc: 'colori accesi, neri profondi',
+    exp: 0, con: 1.28, sat: 1.35, temp: -.1, tint: 0, fade: 0, sh: [-.03, -.01, .04], hi: [.02, .02, 0],
+    grain: .04, gsize: 1.1, vig: .45, hal: .05, bw: 0, leak: 0 , p: { label: 'colore', key: 'sat' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Bianco e nero', desc: 'contrasto forte, grana grossa',
+    exp: .05, con: 1.35, sat: 0, temp: 0, tint: 0, fade: .03, sh: [0, 0, 0], hi: [0, 0, 0],
+    grain: .16, gsize: 1.9, vig: .5, hal: 0, bw: 1, leak: 0 , p: { label: 'grana', key: 'grain' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Scaduta', desc: 'pellicola dimenticata in un cassetto',
+    exp: .2, con: .82, sat: .75, temp: .25, tint: .35, fade: .13, sh: [.0, .05, .06], hi: [.09, .0, .04],
+    grain: .12, gsize: 1.7, vig: .55, hal: .1, bw: 0, leak: .55 , p: { label: 'luce', key: 'leak' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Istantanea', desc: 'cornice bianca, toni crema',
+    exp: .15, con: .88, sat: .85, temp: .3, tint: -.1, fade: .09, sh: [-.03, .03, .05], hi: [.07, .05, 0],
+    grain: .05, gsize: 1.2, vig: .4, hal: .08, bw: 0, leak: 0, instant: 1 , p: { label: 'calore', key: 'temp' }, q: { label: 'luce', key: 'exp' } },
+  { name: 'Cinema notte', desc: 'luci fredde, aloni rossi',
+    exp: .1, con: 1.1, sat: 1.05, temp: -.6, tint: -.05, fade: .04, sh: [-.03, .01, .06], hi: [.05, .01, -.02],
+    grain: .08, gsize: 1.5, vig: .5, hal: .75, bw: 0, leak: 0 , p: { label: 'aloni', key: 'hal' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Estate 90', desc: 'compatta usa e getta, data arancione',
+    exp: .2, con: 1.08, sat: 1.2, temp: .45, tint: .05, fade: .06, sh: [.0, .02, .03], hi: [.06, .03, -.04],
+    grain: .09, gsize: 1.5, vig: .6, hal: .2, bw: 0, leak: .25 , p: { label: 'luce', key: 'leak' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Petrolio', desc: 'ombre blu-verdi, pelle arancio',
+    exp: .05, con: 1.15, sat: 1.1, temp: .1, tint: 0, fade: .03, sh: [-.06, .02, .07], hi: [.09, .03, -.07],
+    grain: .05, gsize: 1.2, vig: .4, hal: .15, bw: 0, leak: 0 , p: { label: 'calore', key: 'temp' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Seppia', desc: 'vecchia stampa ingiallita',
+    exp: .1, con: 1.05, sat: 0, temp: 0, tint: 0, fade: .1, sh: [.05, .02, -.03], hi: [.1, .05, -.06],
+    grain: .1, gsize: 1.6, vig: .6, hal: 0, bw: 1, leak: 0 , p: { label: 'grana', key: 'grain' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Cross', desc: 'colori sballati, verdi e gialli',
+    exp: .1, con: 1.3, sat: 1.3, temp: .2, tint: -.6, fade: .02, sh: [-.02, .04, .09], hi: [.1, .09, -.1],
+    grain: .07, gsize: 1.4, vig: .5, hal: .1, bw: 0, leak: 0 , p: { label: 'colore', key: 'sat' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Notte 3200', desc: 'pellicola tirata, tanta grana',
+    exp: .35, con: 1.22, sat: .8, temp: -.1, tint: 0, fade: .06, sh: [0, .01, .03], hi: [.03, .02, 0],
+    grain: .24, gsize: 2.2, vig: .55, hal: .35, bw: 0, leak: 0 , p: { label: 'grana', key: 'grain' }, q: { label: 'luce', key: 'exp' } },
+  { name: 'Giocattolo', desc: 'plastica, angoli neri, colori forti',
+    exp: .15, con: 1.25, sat: 1.45, temp: .15, tint: .1, fade: .02, sh: [-.02, 0, .05], hi: [.06, .05, -.03],
+    grain: .08, gsize: 1.5, vig: 1.15, hal: .1, bw: 0, leak: .3 , p: { label: 'luce', key: 'leak' }, q: { label: 'angoli', key: 'vig' } },
+  { name: 'Pastello', desc: 'chiaro, morbido, slavato',
+    exp: .35, con: .75, sat: .7, temp: .1, tint: .15, fade: .16, sh: [.03, .04, .06], hi: [.05, .03, .02],
+    grain: .04, gsize: 1.2, vig: .25, hal: .05, bw: 0, leak: 0 , p: { label: 'slavato', key: 'fade' }, q: { label: 'luce', key: 'exp' } },
+  // ── retro tech (mode > 0: own shader path). p = horizontal swipe, q = vertical swipe
+  { name: 'Pixel', desc: 'blocchi di colore', mode: 1, p: { label: 'pixel', min: 4, max: 40, step: 4, def: 12 }, q: { label: 'colori', min: 2, max: 8, step: 1, def: 6 } },
+  { name: 'Pixel B/N', desc: '1 bit, retinato', mode: 2, p: { label: 'pixel', min: 2, max: 24, step: 2, def: 6 }, q: { label: 'soglia', min: -5, max: 5, step: 1, def: 0 } },
+  { name: 'Palmare', desc: '4 toni di verde', mode: 3, p: { label: 'pixel', min: 3, max: 24, step: 3, def: 6 }, q: { label: 'soglia', min: -5, max: 5, step: 1, def: 0 } },
+  { name: 'Tubo catodico', desc: 'righe e fosfori RGB', mode: 4, p: { label: 'righe', min: 2, max: 8, step: 1, def: 3 }, q: { label: 'curvatura', min: 0, max: 6, step: 1, def: 3 } },
+  { name: 'Videocassetta', desc: 'colori che sbavano, rumore', mode: 5, p: { label: 'sbavatura', min: 0, max: 5, step: 1, def: 2 }, q: { label: 'rumore', min: 0, max: 6, step: 1, def: 3 } },
+  { name: 'Termica', desc: 'falsi colori del calore', mode: 6, p: { label: 'soglia', min: 0, max: 5, step: 1, def: 1 }, q: { label: 'contrasto', min: -3, max: 5, step: 1, def: 0 } },
+  { name: 'Fosfori verdi', desc: 'vecchio monitor monocromatico', mode: 7, p: { label: 'righe', min: 2, max: 8, step: 1, def: 3 }, q: { label: 'contrasto', min: 0, max: 8, step: 1, def: 3 } },
+  { name: '4 colori', desc: 'nero, ciano, magenta, bianco', mode: 8, p: { label: 'pixel', min: 3, max: 24, step: 3, def: 6 }, q: { label: 'soglia', min: -5, max: 5, step: 1, def: 0 } },
+];
+const NEUTRAL = { exp: 0, con: 1, sat: 1, temp: 0, tint: 0, fade: 0, sh: [0, 0, 0], hi: [0, 0, 0],
+  grain: 0, gsize: 1, vig: 0, hal: 0, bw: 0, leak: 0, mode: 0 };
+// analog controls: steps -5..+5 around the look as designed (0 = as designed)
+const STEP = { con: .06, exp: .12, temp: .15, sat: .1 };            // added per step
+const SCALE = ['grain', 'leak', 'hal', 'fade', 'vig'];              // multiplied: +5 = double, -5 = none
+PRESETS.forEach((P, i) => {
+  P = PRESETS[i] = Object.assign({}, NEUTRAL, P);
+  [P.p, P.q].forEach(c => { if (c && c.key) Object.assign(c, { min: -5, max: 5, step: 1, def: 0 }); });
+});
+// the look with its two controls applied
+function tune(P) {
+  const T = Object.assign({}, P);
+  [['p', 1], ['q', 2]].forEach(([w, n]) => {
+    const c = P[w]; if (!c || !c.key) return;
+    const v = ctlOf(P, w);
+    if (SCALE.includes(c.key)) T[c.key] = P[c.key] * (1 + v / 5);
+    else T[c.key] = P[c.key] + v * STEP[c.key];
+  });
+  if (P.leak > 0) T.leak *= light.amt;                               // every shot its own light
+  return T;
+}
+
+// ───────────────────────── WebGL ─────────────────────────
+const canvas = document.getElementById('view');
+const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true });
+const VS = `attribute vec2 p; varying vec2 uv; void main(){ uv = p*.5+.5; gl_Position = vec4(p,0.,1.); }`;
+const FS = `precision mediump float;
+varying vec2 uv;
+uniform sampler2D tex; uniform vec4 crop; uniform float mirror, time;
+uniform vec2 res, texel;
+uniform float exp_, con, sat, temp, tint, fade, grain, gsize, vig, hal, bw, leak;
+uniform vec3 sh, hi; uniform vec2 leakPos; uniform vec3 leakCol; uniform float leakSize;
+uniform float mode, px, prm, k, q2;     // q2 = second control (raw value)     // retro looks: px = block / line size (output px), prm = 0..1, k = output px per screen px
+float hash(vec2 p){ p = fract(p*vec2(443.897,441.423)); p += dot(p, p.yx+19.19); return fract((p.x+p.y)*p.x); }
+float luma(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
+vec3 fetch(vec2 t){ return texture2D(tex, t).rgb; }
+vec3 cam(vec2 u){ if (mirror > .5) u.x = 1.-u.x; return fetch(crop.xy + vec2(u.x, 1.-u.y) * crop.zw); }
+float bayer2(vec2 a){ a = floor(a); return fract(a.x/2. + a.y*a.y*.75); }
+float bayer4(vec2 a){ return bayer2(.5*a)*.25 + bayer2(a); }
+vec3 retro(){
+  vec2 fc = gl_FragCoord.xy;
+  vec2 cell = floor(fc/px);
+  vec3 cc = cam((cell+.5)*px/res);                       // colour of this block
+  if (mode < 1.5) {                                      // Pixel: blocks, 6 levels per channel
+    vec3 c = clamp((cc-.5)*1.1+.5, 0., 1.);
+    float n = q2 - 1.;                                   // colori: levels per channel
+    return floor(c*n+.5)/n;
+  }
+  if (mode < 2.5) {                                      // Pixel B/N: ordered dither, 1 bit
+    float l = clamp((luma(cc)-.5)*1.25+.5 + q2*.06, 0., 1.);
+    return vec3(step(bayer4(cell)+.001, l));
+  }
+  if (mode < 3.5) {                                      // Palmare: 4 greens, dithered
+    float l = clamp((luma(cc)-.5)*1.2+.5 + q2*.06, 0., 1.);
+    float q = clamp(floor(l*3. + bayer4(cell)), 0., 3.);
+    return q < .5 ? vec3(.06,.17,.09) : q < 1.5 ? vec3(.19,.37,.19) : q < 2.5 ? vec3(.55,.67,.27) : vec3(.80,.86,.56);
+  }
+  if (mode < 4.5) {                                      // Tubo catodico: curved glass, scanlines, RGB mask
+    vec2 u = uv - .5; u *= 1. + q2*.05*dot(u, u); vec2 cu = u + .5;
+    if (cu.x < 0. || cu.x > 1. || cu.y < 0. || cu.y > 1.) return vec3(0.);
+    vec3 c = pow(cam(cu), vec3(.9)) * 1.2;
+    float line = .55 + .45*sin(fc.y/px*6.2832);
+    float m = mod(floor(fc.x/k), 3.);
+    vec3 mask = m < .5 ? vec3(1.,.6,.6) : m < 1.5 ? vec3(.6,1.,.6) : vec3(.6,.6,1.);
+    c *= line * mask * 1.3;
+    return c * (1. - smoothstep(.35, .72, length(u)));
+  }
+  if (mode < 5.5) {                                      // Videocassetta: chroma bleed, wobble, tracking line
+    float y = uv.y;
+    float band = fract(time*.11);
+    float tr = smoothstep(.035, 0., abs(y - band));
+    float wob = sin(y*38. + time*2.7)*.0012 + tr*(hash(vec2(floor(y*240.), floor(time*24.)))-.5)*.05;
+    vec2 u = uv + vec2(wob, 0.);
+    float s = .002 + prm*.012;
+    vec3 c = vec3(cam(u + vec2(s, 0.)).r, cam(u).g, cam(u - vec2(s*1.6, 0.)).b);
+    float l = luma(c); c = mix(vec3(l), c, 1.2); c = .05 + c*.9;
+    c += (hash(floor(fc/k) + fract(time)*91.7)-.5)*q2*.045 + tr*.22;
+    return c * (.93 + .07*sin(fc.y/k*3.14159));
+  }
+  if (mode < 6.5) {                                      // Termica: false colours from brightness
+    float l = luma(cam(uv)); l = clamp((l - prm*.45)/(1. - prm*.45), 0., 1.);
+    l = clamp((l-.5)*(1. + q2*.15)+.5, 0., 1.);
+    if (l < .25) return mix(vec3(0.,0.,.12), vec3(.32,0.,.62), l*4.);
+    if (l < .5) return mix(vec3(.32,0.,.62), vec3(.92,.1,.22), (l-.25)*4.);
+    if (l < .75) return mix(vec3(.92,.1,.22), vec3(1.,.72,0.), (l-.5)*4.);
+    return mix(vec3(1.,.72,0.), vec3(1.,1.,.88), (l-.75)*4.);
+  }
+  if (mode < 7.5) {                                      // Fosfori verdi: mono green, lines, glow
+    float l = clamp((luma(cam(uv))-.5)*(1. + q2*.12)+.5, 0., 1.);
+    float line = .68 + .32*sin(fc.y/px*6.2832);
+    return vec3(.16,1.,.38)*pow(l, 1.15)*line + vec3(0.,.07,.02);
+  }
+  // 4 colori: black / cyan / magenta / white, dithered
+  vec3 c = clamp((cc-.5)*1.25+.5 + q2*.05, 0., 1.) + (bayer4(cell)-.5)*.4;
+  vec3 P1 = vec3(.33,1.,1.), P2 = vec3(1.,.33,1.);
+  float d0 = length(c), d1 = distance(c, P1), d2 = distance(c, P2), d3 = distance(c, vec3(1.));
+  vec3 r = vec3(0.); float m = d0;
+  if (d1 < m) { m = d1; r = P1; } if (d2 < m) { m = d2; r = P2; } if (d3 < m) r = vec3(1.);
+  return r;
+}
+void main(){
+  if (mode > .5) { gl_FragColor = vec4(clamp(retro(), 0., 1.), 1.); return; }
+  vec2 u = uv; if (mirror > .5) u.x = 1.-u.x;
+  vec2 t = crop.xy + vec2(u.x, 1.-u.y) * crop.zw;
+  vec3 c = fetch(t);
+  // halation: glow around bright areas
+  if (hal > 0.) {
+    vec3 g = vec3(0.); float r = 7.;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * .785398;
+      vec3 s = fetch(t + vec2(cos(a), sin(a)) * texel * r);
+      g += max(s - .72, 0.);
+    }
+    c += vec3(1., .32, .12) * luma(g) * hal * .9;
+  }
+  c *= exp2(exp_);
+  c.r *= 1. + temp*.09; c.b *= 1. - temp*.11; c.g *= 1. - tint*.06;
+  float l = luma(c);
+  if (bw > .5) { l = dot(c, vec3(.45,.45,.10)); c = vec3(l); }
+  c = mix(vec3(l), c, sat);
+  c = clamp((c - .5) * con + .5, 0., 1.);
+  c = mix(c, c*c*(3.-2.*c), .35);                       // filmic S-curve
+  l = luma(c);
+  c += sh * (1.-l)*(1.-l) * 2. + hi * l*l * 1.5;        // split toning
+  c = fade + c * (1. - fade*1.4);                       // lifted blacks, soft whites
+  float d = distance(uv, vec2(.5));
+  c *= 1. - vig * smoothstep(.32, .78, d);
+  if (leak > 0.) {
+    float lk = smoothstep(leakSize, 0., distance(uv * vec2(1., 1.33), leakPos));
+    c = 1. - (1.-c) * (1. - leakCol * lk * leak);
+  }
+  float n = hash(floor(gl_FragCoord.xy / gsize) + fract(time)*91.7) - .5;
+  c += n * grain * (1.1 - .6*l);
+  gl_FragColor = vec4(clamp(c, 0., 1.), 1.);
+}`;
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog); gl.useProgram(prog);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const pLoc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(pLoc);
+gl.vertexAttribPointer(pLoc, 2, gl.FLOAT, false, 0, 0);
+const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture);
+[gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE));
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+const U = {}; ['tex','crop','mirror','time','res','texel','exp_','con','sat','temp','tint','fade','grain','gsize',
+  'vig','hal','bw','leak','sh','hi','leakPos','leakCol','leakSize','mode','px','prm','k','q2'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+
+// ───────────────────────── state ─────────────────────────
+const v = document.getElementById('v');
+const $ = id => document.getElementById(id);
+const FOLDER = 'Rullino';
+let film = Object.assign({ preset: 0, date: false, params: {} }, JSON.parse(localStorage.film || '{}'));
+film.params = film.params || {};
+film.params2 = film.params2 || {};
+const ctlOf = (P, w) => { const c = P[w]; if (!c) return 0; return (w === 'p' ? film.params : film.params2)[P.name] ?? c.def; };
+const paramOf = P => ctlOf(P, 'p');
+// light leak: a new random one for every shot (side, height, colour, size, strength), shown in the viewfinder
+const LIGHTS = [[1, .42, .12], [1, .25, .1], [1, .3, .45], [1, .65, .15], [.95, .35, .7]];
+let light;
+function rollLight() {
+  light = { pos: [Math.random() < .5 ? .03 + Math.random() * .1 : .87 + Math.random() * .1, .15 + Math.random() * 1.05],
+    col: LIGHTS[Math.floor(Math.random() * LIGHTS.length)], size: .5 + Math.random() * .45, amt: .6 + Math.random() * .7 };
+}
+rollLight();
+if (film.preset >= PRESETS.length) film.preset = 0;
+const saveFilm = () => localStorage.film = JSON.stringify(film);
+let retried = false, cams = [], camIdx = 0, stream, busy = false;
+
+function cropFor(vw, vh, aspect) {        // cover-crop the video to the output aspect (w/h)
+  const va = vw / vh;
+  return va > aspect ? [(1 - aspect / va) / 2, 0, aspect / va, 1] : [0, (1 - va / aspect) / 2, 1, va / aspect];
+}
+
+function draw(w, h, timeSeed) {
+  const B = PRESETS[film.preset], P = B.mode ? B : tune(B);
+  gl.viewport(0, 0, w, h);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
+  gl.uniform4fv(U.crop, cropFor(v.videoWidth, v.videoHeight, w / h));
+  gl.uniform1f(U.mirror, isFront() ? 1 : 0);
+  gl.uniform1f(U.time, timeSeed);
+  gl.uniform2f(U.res, w, h);
+  gl.uniform2f(U.texel, 1 / v.videoWidth, 1 / v.videoHeight);
+  gl.uniform1f(U.exp_, P.exp); gl.uniform1f(U.con, P.con); gl.uniform1f(U.sat, P.sat);
+  gl.uniform1f(U.temp, P.temp); gl.uniform1f(U.tint, P.tint); gl.uniform1f(U.fade, P.fade);
+  gl.uniform1f(U.grain, P.grain); gl.uniform1f(U.gsize, P.gsize * w / 480); gl.uniform1f(U.vig, P.vig);
+  gl.uniform1f(U.hal, P.hal); gl.uniform1f(U.bw, P.bw); gl.uniform1f(U.leak, P.leak);
+  gl.uniform3fv(U.sh, P.sh); gl.uniform3fv(U.hi, P.hi);
+  gl.uniform2fv(U.leakPos, light.pos); gl.uniform3fv(U.leakCol, light.col); gl.uniform1f(U.leakSize, light.size);
+  gl.uniform1f(U.q2, B.mode ? ctlOf(B, 'q') : 0);
+  const val = B.mode ? paramOf(B) : 0, k = w / 480;
+  gl.uniform1f(U.mode, B.mode); gl.uniform1f(U.k, k);
+  gl.uniform1f(U.px, Math.max(1, val) * k); gl.uniform1f(U.prm, B.mode && B.p ? (val - B.p.min) / (B.p.max - B.p.min) : 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function loop() {
+  if (v.readyState >= 2 && !busy && canvas.width === 480) draw(480, 640, performance.now() / 1000);
+  requestAnimationFrame(loop);
+}
+
+// ───────────────────────── camera (one motorized camera: back/front) ─────────────────────────
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const isFront = () => /front/.test(cams[camIdx]?.label || '');
+async function stopCam() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; v.srcObject = null; await sleep(700); }
+}
+async function startCam(isRetry) {
+  if (paused) return;
+  if (busy) { again = true; return; }   // asked while (re)opening: open once more when done
+  if (!isRetry) retried = false;
+  busy = true;
+  try {
+    await stopCam();
+    if (!cams.length) {
+      const tmp = await navigator.mediaDevices.getUserMedia({ video: true });
+      tmp.getTracks().forEach(t => t.stop()); await sleep(700);
+      cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput')
+        .sort((a, b) => (/back/.test(a.label) ? -1 : 1));
+    }
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
+      deviceId: { exact: cams[camIdx].deviceId }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+    if (paused) { stream.getTracks().forEach(t => t.stop()); stream = null; return; }   // screen went off meanwhile
+    v.srcObject = stream;
+    await Promise.race([v.play().catch(() => {}), sleep(2500)]);   // play() may hang: never block the UI
+    // the camera sometimes opens without sending frames: retry once, more slowly
+    for (let i = 0; i < 20 && v.readyState < 2; i++) await sleep(200);
+    if (v.readyState < 2 && !retried) {
+      retried = true; busy = false; await sleep(800); return startCam(true);
+    }
+    if (v.readyState < 2) throw new Error('nessuna immagine dalla camera. Esci e rientra nell\'app.');
+    $('err').style.display = 'none';
+  } catch (e) {
+    $('err').style.display = 'grid'; $('err').textContent = 'Camera non disponibile: ' + e.message;
+  } finally {
+    busy = false; lastFrame = performance.now();
+    if (again && !paused) { again = false; startCam(); }
+  }
+}
+// screen off / app hidden: release the camera; screen on: reopen it right away
+let paused = false, again = false, wakeAt = 0, lastFrame = 0, lastTime = -1;
+function pauseCam() {
+  paused = true; again = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; v.srcObject = null; }
+}
+function resumeCam() {
+  if (!paused && stream && stream.active) return;
+  paused = false; wakeAt = Date.now(); startCam();
+}
+r1.on('pause', pauseCam);
+// idle: a playing <video> keeps the screen on, so after 3 min without input the camera closes
+// and the screen can turn off by itself; any touch, wheel or button reopens it
+const IDLE_MS = 3 * 60000;
+let idleT = 0, idleOff = false;
+function activity() {
+  clearTimeout(idleT);
+  if (idleOff) { idleOff = false; resumeCam(); }
+  idleT = setTimeout(() => { idleOff = true; pauseCam(); }, IDLE_MS);
+}
+['pointerdown', 'keydown'].forEach(t => addEventListener(t, activity, true));
+r1.on('wheel', activity); r1.on('button', activity);
+activity();
+r1.on('resume', resumeCam);
+document.addEventListener('visibilitychange', () => document.hidden ? pauseCam() : resumeCam());
+// watchdog: a stream that stops sending frames is reopened
+setInterval(() => {
+  if (paused || busy || document.hidden) return;
+  const now = performance.now();
+  if (v.currentTime !== lastTime) { lastTime = v.currentTime; lastFrame = now; return; }
+  if (now - lastFrame > 1200) { lastFrame = now; console.log('camera stalled: reopening'); startCam(); }
+}, 400);
+
+// ───────────────────────── sounds ─────────────────────────
+let ac;
+function noise(dur, gain, freq, when = 0) {
+  ac = ac || new AudioContext();
+  const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const s = ac.createBufferSource(); s.buffer = buf;
+  const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = .8;
+  const g = ac.createGain(); g.gain.value = gain;
+  s.connect(f).connect(g).connect(ac.destination); s.start(ac.currentTime + when);
+}
+function shutterSound() { noise(.05, 1.2, 2500); noise(.04, .9, 1400, .07); }
+function advanceSound() { for (let i = 0; i < 9; i++) noise(.018, .5, 3200 - i * 120, .25 + i * .045); }
+
+// ───────────────────────── UI ─────────────────────────
+const p2 = n => String(n).padStart(2, '0');
+const stamp = () => { const d = new Date(); return `${p2(d.getDate())} ${p2(d.getMonth() + 1)} ${p2(d.getFullYear() % 100)}`; };   // day month year
+function ui() {
+  const P = PRESETS[film.preset];
+  $('preset').textContent = P.name;
+  $('bottom').textContent = [P.p && `↔ ${P.p.label}`, P.q && `↕ ${P.q.label}`].filter(Boolean).join(' · ');
+  $('datebtn').classList.toggle('on', film.date);
+  $('frame').className = P.instant ? 'instant' : '';
+  $('date').textContent = stamp();
+  $('date').style.display = film.date ? 'block' : 'none';
+  const list = r1.photos(FOLDER);
+  if (list.length) { $('last').src = `/photos/${FOLDER}/${list[0]}`; $('last').style.display = 'block'; }
+  else $('last').style.display = 'none';
+}
+let bigT;
+function showBig(text, sub) {
+  const P = PRESETS[film.preset];
+  $('big').innerHTML = '<span></span><div></div>';
+  $('big').firstChild.textContent = text || P.name;
+  $('big').lastChild.textContent = sub ?? P.desc;
+  $('big').classList.add('show'); clearTimeout(bigT);
+  bigT = setTimeout(() => $('big').classList.remove('show'), 1300);
+}
+
+// ───────────────────────── shooting ─────────────────────────
+// The shot itself (full-resolution render + copy) takes ~0.2 s and is done at once; the JPEG
+// encoding and the saving run in the background, so the viewfinder comes back immediately and
+// the next photo can be taken right away (up to MAX_PENDING photos waiting to be saved).
+const MAX_PENDING = 3;
+let pending = 0, lastShot = null;
+// JPEG encoding in a worker (OffscreenCanvas): canvas.toBlob on the page waits for idle time
+// (seconds, with the viewfinder running) and toDataURL freezes the page.
+const encoder = (() => {
+  try {
+    const src = `onmessage = async e => {
+      const { id, bmp, q } = e.data;
+      try {
+        const c = new OffscreenCanvas(bmp.width, bmp.height);
+        c.getContext('2d').drawImage(bmp, 0, 0); bmp.close();
+        const blob = await c.convertToBlob({ type: 'image/jpeg', quality: q });
+        const b = new Uint8Array(await blob.arrayBuffer());
+        let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+        postMessage({ id, b64: btoa(s) });
+      } catch (err) { postMessage({ id, error: String(err) }); }
+    };`;
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    const wait = {}; let seq = 0;
+    w.onmessage = e => { const f = wait[e.data.id]; delete wait[e.data.id]; f && f(e.data); };
+    return async (canvasEl, q) => {
+      const bmp = await createImageBitmap(canvasEl);
+      return new Promise((res, rej) => { const id = ++seq; wait[id] = d => d.error ? rej(new Error(d.error)) : res(d.b64); w.postMessage({ id, bmp, q }, [bmp]); });
+    };
+  } catch (e) { return null; }
+})();
+const encodeJpeg = async (c, q) => encoder ? encoder(c, q) : c.toDataURL('image/jpeg', q).split(',')[1];
+async function shoot() {
+  if (paused || Date.now() - wakeAt < 800) return;   // the press that woke the screen is not a shot
+  if (busy || v.readyState < 2 || pending >= MAX_PENDING) return;
+  busy = true; const T0 = performance.now(), T = [];
+  const ms = () => Math.round(performance.now() - T0);
+  shutterSound(); r1.vibrate(35);
+  $('shutter').classList.remove('go'); void $('shutter').offsetWidth; $('shutter').classList.add('go');
+  const P = PRESETS[film.preset];
+  let out, w, h;
+  try {
+    // full resolution render (3:4), as large as the video allows
+    const vw = v.videoWidth, vh = v.videoHeight, aspect = 3 / 4;
+    w = vw / vh > aspect ? Math.round(vh * aspect) : vw;
+    w = Math.min(w, 1500); h = Math.round(w / aspect);
+    canvas.width = w; canvas.height = h;
+    draw(w, h, Math.random() * 100);
+    out = document.createElement('canvas');
+    const pad = P.instant ? Math.round(w * .06) : 0, padB = P.instant ? Math.round(w * .24) : 0;
+    out.width = w + pad * 2; out.height = h + pad + padB;
+    const x = out.getContext('2d');
+    x.fillStyle = '#f4f1ea'; x.fillRect(0, 0, out.width, out.height);
+    x.drawImage(canvas, pad, pad);
+    if (film.date) {
+      const fs = Math.round(w * .055);
+      x.font = `bold ${fs}px "Courier New", monospace`; x.textAlign = 'right';
+      x.shadowColor = '#ff5a00'; x.shadowBlur = fs * .4; x.fillStyle = '#ff9a2e';
+      x.fillText(stamp(), pad + w - fs * 1.2, pad + h - fs * 1.3);
+    }
+    T.push('captured ' + ms());
+  } catch (e) {
+    showBig('errore', e.message); out = null;
+  } finally {
+    canvas.width = 480; canvas.height = 640;      // viewfinder back at once
+    rollLight();                                  // next photo: a different light
+    busy = false;
+  }
+  if (!out) return;
+  const shot = { name: `IMG_${Date.now()}.jpg`, t: Date.now(), cancelled: false, saved: false };
+  const desc = `Pellicola: ${P.name}${isFront() ? ' · camera verso di te' : ''}`;
+  lastShot = shot; pending++;
+  try {
+    const b64 = await encodeJpeg(out, .9);
+    T.push('jpeg ' + ms());
+    if (shot.cancelled) return;
+    const path = await r1.savePhotoAsync(FOLDER, shot.name, b64, desc);
+    T.push('saved ' + ms());
+    if (!path) throw new Error('salvataggio non riuscito');
+    shot.saved = true;
+    if (shot.cancelled) { r1.deletePhoto(FOLDER, shot.name); return; }
+    advanceSound(); setTimeout(() => r1.vibrate(15), 300);
+    ui();
+  } catch (e) {
+    showBig('errore', e.message);
+  } finally {
+    pending--; out.width = out.height = 0;
+    console.log('SHOT ' + w + 'x' + h + ' ' + T.join(' ') + (shot.cancelled ? ' (cancelled)' : ''));
+  }
+}
+// a second press right after the first means "sleep": that photo is thrown away
+function cancelLastShot() {
+  const s = lastShot;
+  if (!s || Date.now() - s.t > 1500) return;
+  s.cancelled = true; lastShot = null;
+  if (s.saved) { r1.deletePhoto(FOLDER, s.name); ui(); }
+}
+
+// ───────────────────────── controls ─────────────────────────
+function changePreset(step) {
+  film.preset = (film.preset + step + PRESETS.length) % PRESETS.length;
+  saveFilm(); ui(); showBig(); r1.vibrate(10);
+}
+// wheel = change film; swipe up or down = flip the camera; side button = shoot
+r1.on('wheel', e => changePreset(e.dir === 'down' ? 1 : -1));
+function flipCam() {
+  if (busy || cams.length < 2) return;
+  camIdx = (camIdx + 1) % cams.length; r1.vibrate(15);
+  startCam();
+}
+r1.on('button', e => { if (e.type === 'press') shoot(); else if (e.type === 'cancel') cancelLastShot(); });
+$('datebtn').onclick = () => { film.date = !film.date; saveFilm(); ui(); r1.vibrate(15); showBig(film.date ? 'data sì' : 'data no', ''); };
+$('last').onclick = $('lastHit').onclick = () => r1.open('rullino');
+$('flip').appendChild(r1icon('refresh', 36));
+$('flip').onclick = () => flipCam();
+
+// swipes change the look's two controls: horizontal = p (right = more), vertical = q (up = more)
+function changeParam(steps, w = 'p') {
+  const P = PRESETS[film.preset], c = P[w];
+  if (!c) { showBig(P.name, 'nessuna regolazione in questa direzione'); return; }
+  const v0 = ctlOf(P, w), v1 = Math.max(c.min, Math.min(c.max, v0 + steps * c.step));
+  (w === 'p' ? film.params : film.params2)[P.name] = v1; saveFilm(); r1.vibrate(v1 === v0 ? 40 : 10);
+  showBig(`${c.label} ${c.key && v1 > 0 ? '+' : ''}${v1}`, P.name);
+}
+
+// touch: horizontal swipe = first control, vertical = second (a tap does nothing: the side button shoots);
+// bottom-left opens the roll, bottom-right flips the camera
+let t0 = null;
+canvas.addEventListener('pointerdown', e => { t0 = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+canvas.addEventListener('pointerup', e => {
+  if (!t0) return;
+  const dx = e.clientX - t0.x, dy = e.clientY - t0.y, dt = Date.now() - t0.t;
+  t0 = null;
+  if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) changeParam(-Math.sign(dy) * Math.max(1, Math.round(Math.abs(dy) / 50)), 'q');
+  else if (Math.abs(dx) > 40) changeParam(Math.sign(dx) * Math.max(1, Math.round(Math.abs(dx) / 50)));
+});
+canvas.addEventListener('pointercancel', () => t0 = null);
+canvas.style.touchAction = 'none';
+addEventListener('pagehide', () => stream && stream.getTracks().forEach(t => t.stop()));
+
+ui(); showBig(); startCam(); loop();
+</script>
+</body>
+</html>

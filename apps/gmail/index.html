@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  main { padding: 30px 30px 45px; }
+  h1 { margin: 0 0 20px; font-size: 24px; color: var(--accent); }
+  .card { border: 2px solid #fff; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  .status { display: flex; align-items: center; gap: 10px; font-size: 28px; }
+  .dot { width: 16px; height: 16px; background: #555; flex: none; }
+  .dot.ok { background: #3ecf6e; } .dot.err { background: #ff4d4d; } .dot.wait { background: #ffb020; }
+  .small { font-size: 24px; color: var(--dim); margin-top: 6px; line-height: 1.1; }
+  .err { color: #ff8a7a; }
+  label { display: block; font-size: 24px; color: var(--dim); margin: 10px 0 4px; }
+  input { width: 100%; padding: 8px 10px; border-radius: 10px; border: 2px solid #555; background: #000;
+    color: #fff; font-size: 28px; }
+  input:focus { outline: none; border-color: var(--accent); }
+  button { width: 100%; padding: 8px 16px; border-radius: 10px; border: 2px solid #fff; font-size: 32px; margin-top: 10px;
+    background: #fff; color: #000; }
+  button.ghost { background: #000; color: #fff; }
+  ol { margin: 0; padding-left: 26px; font-size: 24px; color: #ddd; line-height: 1.1; }
+  ol li + li { margin-top: 6px; }
+  code { color: var(--accent); font-family: var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Account Gmail</h1>
+
+  <div class="card">
+    <div class="status"><span class="dot" id="dot"></span><span id="state">…</span></div>
+    <div class="small" id="detail"></div>
+  </div>
+
+  <div class="card" id="wifiBox" style="display:none">
+    <div class="small err" style="margin-top:0">L'R1 non è connesso a internet.</div>
+    <button class="ghost" id="wifi">Apri impostazioni Wi-Fi</button>
+    <div class="small">Scegli la rete e inserisci la password. Poi scorri dal bordo per tornare qui.</div>
+  </div>
+
+  <div class="card" id="setup">
+    <ol>
+      <li>Serve la <b>verifica in due passaggi</b> attiva sull'account Google.</li>
+      <li>Dal telefono o dal Mac apri <code>myaccount.google.com/apppasswords</code></li>
+      <li>Crea una password per le app (nome: "R1") e copia le 16 lettere.</li>
+    </ol>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="nome@gmail.com">
+    <label for="pw">Password per le app (16 lettere)</label>
+    <input id="pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxx xxxx xxxx xxxx">
+    <button id="save">Collega</button>
+    <div class="small">La password resta solo sull'R1, cifrata. L'R1 legge la posta in arrivo (solo lettura) ogni minuto: le mail restano non lette in Gmail.</div>
+  </div>
+
+  <div class="card" id="connectedBox" style="display:none">
+    <button class="ghost" id="notif">Apri le notifiche</button>
+    <button class="ghost" id="forget">Scollega questo account</button>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  let saving = false;
+
+  function show(s) {
+    const dot = $('dot');
+    dot.className = 'dot';
+    $('setup').style.display = s.configured ? 'none' : 'block';
+    $('connectedBox').style.display = s.configured ? 'block' : 'none';
+    if (!s.configured) {
+      $('state').textContent = 'Non collegato';
+      $('detail').textContent = 'Inserisci email e password per le app qui sotto.';
+      if (saving) { saving = false; }
+      return;
+    }
+    if (s.error) {
+      dot.classList.add('err');
+      $('state').textContent = s.email;
+      $('detail').innerHTML = '<span class="err"></span>';
+      $('detail').firstChild.textContent = s.error;
+      $('setup').style.display = 'block';
+      $('email').value ||= s.email;
+    } else if (s.connected) {
+      dot.classList.add('ok');
+      $('state').textContent = s.email;
+      $('detail').textContent = 'Collegato · ultimo controllo ' +
+        new Date(s.lastCheck).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+    } else {
+      dot.classList.add('wait');
+      $('state').textContent = s.email;
+      $('detail').textContent = 'Mi collego…';
+    }
+  }
+
+  $('save').onclick = () => {
+    const email = $('email').value.trim(), pw = $('pw').value.replace(/\s/g, '');
+    if (!email.includes('@')) { $('detail').textContent = 'Email non valida'; return; }
+    if (pw.length !== 16) { $('detail').textContent = 'La password per le app ha 16 lettere'; return; }
+    saving = true;
+    r1.gmailSetup(email, pw);
+    $('pw').value = '';
+    document.activeElement && document.activeElement.blur();
+    r1.vibrate(20);
+    show({ configured: true, email, connected: false, error: '' });
+  };
+  $('forget').onclick = () => { r1.gmailForget(); r1.vibrate(20); setTimeout(() => show(r1.gmailStatus()), 300); };
+  $('wifi').onclick = () => r1.openWifiSettings();
+  const checkNet = () => { $('wifiBox').style.display = r1.online() ? 'none' : 'block'; };
+  setInterval(checkNet, 3000); checkNet();
+  $('notif').onclick = () => r1.open('notifiche');
+
+  r1.on('gmail-status', show);
+  show(r1.gmailStatus());
+</script>
+</body>
+</html>

@@ -39,7 +39,7 @@ Screenshots use the built-in demo data, not real notifications.
 - **Mini-app system**: every app is a folder in `apps/` with `index.html` + `manifest.json`,
   served from inside the APK (WebView + `WebViewAssetLoader`), with a JS bridge `window.r1`.
 - **Home**: clock, date, weather (Open-Meteo), battery and the latest notifications.
-- **Notifications**: every Android notification (Gmail, ChatGPT, WhatsApp…) as cards in each app's
+- **Notifications**: notifications from the supported apps (Gmail and ChatGPT) as cards in each app's
   colour, plus optional direct Gmail over IMAP with an app password (stored encrypted, on the R1 only).
   A new one arrives at the top of the home filled with its app colour for 4 s; in other apps a banner
   drops from the top (swipe it up to send it away). Swipe a card left to delete it (short swipe: X button,

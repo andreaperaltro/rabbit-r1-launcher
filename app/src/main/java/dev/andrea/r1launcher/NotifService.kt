@@ -93,7 +93,7 @@ object NotifBus {
         val (pkg, app, title, text) = listOf(
             listOf("com.openai.chatgpt", "ChatGPT", "Your answer is ready", "Here is the shopping list for the weekend."),
             listOf("com.google.android.gm", "Gmail", "Film lab · New scans", "Roll #13 is ready to download."),
-            listOf("com.whatsapp", "WhatsApp", "Sam", "See you at 8 🐇"))[(k - 1) % 3]
+            listOf("com.openai.chatgpt", "ChatGPT", "Image ready", "Your pixel-art rabbit is ready to download."))[(k - 1) % 3]
         return JSONObject().put("key", "demo:new$k").put("pkg", pkg).put("app", app).put("title", title)
             .put("text", text).put("time", System.currentTimeMillis()).also { synchronized(demoNew) { demoNew.add(0, it) } }
     }
@@ -102,10 +102,10 @@ object NotifBus {
         fun n(i: Int, pkg: String, app: String, title: String, text: String, minAgo: Int) = JSONObject()
             .put("key", "demo:$i").put("pkg", pkg).put("app", app).put("title", title).put("text", text).put("time", now - minAgo * 60_000L)
         return synchronized(demoNew) { demoNew.toList() } + listOf(
-            n(1, "com.anthropic.claude", "Claude", "Your launcher build is ready", "All 6 mini-apps compiled. Want me to push the camera update to the R1?", 2),
+            n(1, "com.openai.chatgpt", "ChatGPT", "Your answer is ready", "Here is a packing list for a weekend in the mountains.", 2),
             n(2, "com.google.android.gm", "Gmail", "Film lab · Your scans are ready", "36 frames from roll #12 are waiting in your inbox.", 14),
             n(3, "com.openai.chatgpt", "ChatGPT", "Recipe ideas", "Here are three quick dinners with what you have in the fridge.", 48),
-            n(4, "com.whatsapp", "WhatsApp", "Sam", "Pixel picnic on Saturday? Bring the R1 🐇", 95),
+            n(4, "com.google.android.gm", "Gmail", "Pixel Club · Saturday meetup", "Bring your R1, we start at 10 at the usual café.", 95),
         )
     }
 

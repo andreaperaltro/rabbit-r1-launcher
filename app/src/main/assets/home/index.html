@@ -159,7 +159,14 @@
     if (!force && old && Date.now() - old.time < 30 * 60000) return showWx();
     if (!r1.online()) return showWx();   // no network: keep the last reading, don't try
     try {
-      const p = await place();
+      // automatic (default): the device position, one low-power reading at most every 30 min;
+      // otherwise, or with no position, the city typed in Settings (or the one from the IP)
+      let p = null;
+      if (localStorage.wxMode !== 'city') {
+        const l = await r1.locFix(30);
+        if (l) p = { lat: l.lat.toFixed(3), lon: l.lon.toFixed(3) };
+      }
+      if (!p) p = await place();
       const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat}&longitude=${p.lon}&current=temperature_2m,weather_code`).then(r => r.json());
       localStorage.wx = JSON.stringify({ temp: r.current.temperature_2m, code: r.current.weather_code, city: p.city, time: Date.now() });
     } catch (e) { console.log('meteo: ' + e.message); }
@@ -167,14 +174,15 @@
   }
   // tap the temperature to choose the city
   document.getElementById('wx').onclick = async () => {
-    const name = prompt('Città per il meteo (vuoto = automatica):', JSON.parse(localStorage.place || '{}').city || '');
+    const name = prompt('Città per il meteo (vuoto = posizione del dispositivo):', localStorage.wxMode === 'city' ? JSON.parse(localStorage.place || '{}').city || '' : '');
     if (name === null) return;
-    if (!name.trim()) { localStorage.removeItem('place'); return weather(true); }
+    if (!name.trim()) { localStorage.wxMode = 'auto'; return weather(true); }
     try {
       const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&name=${encodeURIComponent(name.trim())}`).then(r => r.json());
       const c = g.results && g.results[0];
       if (!c) return alert('Città non trovata');
       localStorage.place = JSON.stringify({ lat: c.latitude, lon: c.longitude, city: c.name });
+      localStorage.wxMode = 'city';
       weather(true);
     } catch (e) { alert('Niente internet'); }
   };

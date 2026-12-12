@@ -7,9 +7,9 @@ the R1's scroll wheel, side button and rotating camera, with a UI designed in Fi
 > Unofficial hobby project. Not affiliated with, endorsed by or supported by Rabbit Inc.
 > Unlocking and flashing your R1 voids the warranty and can brick it. Read [Risks](#risks) first.
 
-| Home | Notifications | Menu | Power menu | Settings |
-|---|---|---|---|---|
-| ![](docs/screens/home.png) | ![](docs/screens/notifications.png) | ![](docs/screens/menu.png) | ![](docs/screens/power-menu.png) | ![](docs/screens/settings.png) |
+| Home | Notifications | Menu | Power menu | Settings | Bussola |
+|---|---|---|---|---|---|
+| ![](docs/screens/home.png) | ![](docs/screens/notifications.png) | ![](docs/screens/menu.png) | ![](docs/screens/power-menu.png) | ![](docs/screens/settings.png) | ![](docs/screens/bussola.png) |
 
 Camera, all 21 looks (order of the wheel; full table in [Camera looks](#camera-looks)):
 
@@ -38,7 +38,9 @@ Screenshots use the built-in demo data, not real notifications.
   1 CSS px = 1 screen px (480×640), one shared stylesheet `assets/ui/ui.css`.
 - **Mini-app system**: every app is a folder in `apps/` with `index.html` + `manifest.json`,
   served from inside the APK (WebView + `WebViewAssetLoader`), with a JS bridge `window.r1`.
-- **Home**: clock, date, weather (Open-Meteo), battery and the latest notifications.
+- **Home**: clock, date, weather (Open-Meteo), battery and the latest notifications. The weather uses the
+  device position (one low-power reading at most every 30 min, no GPS kept on); with no position, or if you
+  type a city in Settings → Meteo, it uses that city.
 - **Notifications**: notifications from the supported apps (Gmail and ChatGPT) as cards in each app's
   colour, plus optional direct Gmail over IMAP with an app password (stored encrypted, on the R1 only).
   A new one arrives at the top of the home filled with its app colour for 4 s; in other apps a banner
@@ -50,7 +52,7 @@ Screenshots use the built-in demo data, not real notifications.
   full list in [Camera looks](#camera-looks)),
   two controls per look (horizontal and vertical swipe: grain, contrast, warmth, pixel size, threshold…),
   a random light leak for every shot on the expired-film looks, optional orange date stamp, instant shutter on the side button, quick consecutive shots
-  (JPEG encoding runs in a worker).
+  (JPEG encoding runs in a worker). Photos carry the GPS position in their EXIF (see [Location](#location)).
 - **Rullino** (camera roll): grid by day, full view, share, delete.
 - **Wi-Fi share to iPhone/Mac**: a QR code opens a web gallery served by the R1 on the local network
   (random token in the URL, LAN only, keeps running with the screen off, stops after 30 min idle).
@@ -61,6 +63,9 @@ Screenshots use the built-in demo data, not real notifications.
   through Android's on-device voice, chat cards, wheel to scroll. Uses the **free** Gemini API tier with your own
   key, typed on the R1 (Settings → Gemini) and kept encrypted there; never in this repo. On the free tier Google
   may use the conversations to improve its products. Needs Wi-Fi.
+- **Bussola** (compass): pixel-art compass rose and a coordinates view (latitude/longitude, altitude,
+  accuracy, speed, satellites); the wheel switches view. The R1 has no magnetometer, so the direction comes
+  from the GPS course while you move (about 4 km/h or more); standing still, the rose stays grey.
 - **Native bottom menu** (swipe up from the bottom edge) and a **custom power menu**
   (power off / restart / sleep).
 - **Back gesture**: swipe from the left edge.
@@ -297,6 +302,17 @@ apps/                                  mini-apps (camera, rullino, notifiche, im
 - Android's privacy indicator (green dot while the camera is on) can't be hidden.
 - A real kiosk / device-owner mode isn't available on this GSI.
 - Built and tested on one R1 with one GSI build; other builds may need changes.
+
+## Location
+
+The GPS works on this GSI (indoors it found a fix in a few seconds). The launcher turns it on only while a
+page needs it, the Bussola and the Camera, and stops it when the page closes or the screen turns off: no
+location use in the background. The weather uses a one-off, low-power reading instead.
+
+**Privacy: the position in photos is on by default.** Photos taken with the Camera save where they were taken
+(GPS latitude, longitude and altitude in the EXIF, only from a fix less than 2 minutes old). Photos you share
+from the R1 (Wi-Fi gallery, save to iPhone Photos) keep that position. Turn it off in
+**Settings → Posizione nelle foto**.
 
 ## Risks
 

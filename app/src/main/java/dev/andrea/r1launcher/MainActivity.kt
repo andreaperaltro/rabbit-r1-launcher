@@ -66,6 +66,7 @@ class MainActivity : Activity(), SensorEventListener {
     private var tts: TextToSpeech? = null
     private var sensorManager: SensorManager? = null
     private var motionOn = false
+    private var headingOn = false
     private val main = Handler(Looper.getMainLooper())
 
     /** Side button: press = the app's action, double press = sleep, hold 3 s = power menu. */
@@ -121,11 +122,14 @@ class MainActivity : Activity(), SensorEventListener {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) })
         registerReceiver(powerReceiver, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         GmailWatcher.start(this)
+        Locator.onUpdate = { j -> main.post { emit("location", j) } }
         main.postDelayed(pruneTick, 5 * 60_000L)
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
             override fun onPageCommitVisible(view: WebView, url: String) { revealBack() }
+            // a new page: the GPS and the compass are on only while the page that asked for them is open
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { Locator.stop(); stopHeading() }
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -172,6 +176,7 @@ class MainActivity : Activity(), SensorEventListener {
         KeyBus.listener = { ev -> main.post { onSideButton(ev) }; true }
         NotifBus.listener = { type, item -> main.post { onNotification(type, item) } }
         if (motionOn) startMotion()
+        if (headingOn) startHeading()
         ensureButtonService()
         emit("resume", JSONObject())          // screen on / back to the launcher: the Camera reopens its stream
     }
@@ -182,6 +187,7 @@ class MainActivity : Activity(), SensorEventListener {
         KeyBus.listener = null
         NotifBus.listener = null
         sensorManager?.unregisterListener(this)
+        Locator.stop()                        // never in the background: the page restarts it on "resume"
         super.onPause()
     }
 
@@ -744,7 +750,7 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     private fun requestRuntimePermissions() {
-        val wanted = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        val wanted = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1)
     }
@@ -827,9 +833,31 @@ class MainActivity : Activity(), SensorEventListener {
         sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
 
+    // ---- compass heading (rotation vector with a magnetometer; the R1 has none, see headingInfo) ----
+    private fun headingSensor(): Sensor? = sensorManager?.let { sm ->
+        sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: @Suppress("DEPRECATION") sm.getDefaultSensor(Sensor.TYPE_ORIENTATION) }
+    private fun startHeading() { headingSensor()?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) } }
+    private fun stopHeading() {
+        if (!headingOn) return
+        headingOn = false; headingSensor()?.let { sensorManager?.unregisterListener(this, it) }
+    }
+    private var lastHeadingEmit = 0L
+    private val rot = FloatArray(9); private val ori = FloatArray(3)
+
     private var lastMotionEmit = 0L
     override fun onSensorChanged(e: SensorEvent) {
         val now = System.currentTimeMillis()
+        @Suppress("DEPRECATION")
+        if (e.sensor.type == Sensor.TYPE_ROTATION_VECTOR || e.sensor.type == Sensor.TYPE_ORIENTATION) {
+            if (now - lastHeadingEmit < 66) return
+            lastHeadingEmit = now
+            val deg = if (e.sensor.type == Sensor.TYPE_ORIENTATION) e.values[0] else {
+                SensorManager.getRotationMatrixFromVector(rot, e.values); SensorManager.getOrientation(rot, ori)
+                ((Math.toDegrees(ori[0].toDouble()) + 360) % 360).toFloat()
+            }
+            emit("heading", JSONObject().put("deg", deg.toDouble()).put("accuracy", e.accuracy))
+            return
+        }
         if (now - lastMotionEmit < 33) return // ~30 Hz to JS
         lastMotionEmit = now
         val kind = if (e.sensor.type == Sensor.TYPE_ACCELEROMETER) "accel" else "gyro"
@@ -890,6 +918,23 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
 
+        // ---- position (see Locator): on only while the page is open, never in the background ----
+        @JavascriptInterface fun locStart() { main.post { Locator.start(this@MainActivity) } }
+        @JavascriptInterface fun locStop() { main.post { Locator.stop() } }
+        @JavascriptInterface fun location(): String = Locator.json(Locator.recent(this@MainActivity, Long.MAX_VALUE))
+            .put("allowed", Locator.allowed(this@MainActivity)).put("enabled", Locator.enabled(this@MainActivity)).toString()
+        /** One-shot, low power (for the weather): emits "location-fix" { id, lat, lon... } or { id } if none. */
+        @JavascriptInterface fun locFix(id: String, maxAgeMin: Int) {
+            main.post { Locator.fix(this@MainActivity, maxAgeMin * 60_000L, 20_000L) { l -> emit("location-fix", Locator.json(l).put("id", id)) } }
+        }
+        @JavascriptInterface fun geoPhotos(): Boolean = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("geo_photos", true)
+        @JavascriptInterface fun setGeoPhotos(on: Boolean) { getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("geo_photos", on).apply() }
+        /** Compass heading events ("heading" { deg }). */
+        @JavascriptInterface fun heading(on: Boolean) { main.post { if (on) { headingOn = true; startHeading() } else stopHeading() } }
+        @JavascriptInterface fun headingInfo(): String = JSONObject()
+            .put("magnetometer", sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) != null)
+            .put("sensor", headingSensor()?.name ?: "").toString()
+
         @JavascriptInterface fun openSettings() {
             main.post { startActivity(Intent(Settings.ACTION_SETTINGS)) }
         }
@@ -915,7 +960,8 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
 
-        /** Like savePhoto, and writes EXIF metadata (date, camera, film name). No GPS. */
+        /** Like savePhoto, and writes EXIF metadata (date, camera, film name, and the GPS position when
+         *  "Posizione nelle foto" is on and a fix less than 2 minutes old exists: never an old one). */
         @JavascriptInterface fun savePhotoMeta(folder: String, name: String, base64: String, description: String): String {
             val safeFolder = folder.replace(Regex("[^A-Za-z0-9_-]"), "")
             val safeName = name.replace(Regex("[^A-Za-z0-9_.-]"), "")
@@ -934,6 +980,7 @@ class MainActivity : Activity(), SensorEventListener {
                         setAttribute(androidx.exifinterface.media.ExifInterface.TAG_MAKE, "Rabbit")
                         setAttribute(androidx.exifinterface.media.ExifInterface.TAG_MODEL, "R1")
                         setAttribute(androidx.exifinterface.media.ExifInterface.TAG_SOFTWARE, "R1 Camera")
+                        if (geoPhotos()) Locator.recent(this@MainActivity, 120_000L)?.let { setGpsInfo(it) }
                         if (description.isNotBlank()) {
                             setAttribute(androidx.exifinterface.media.ExifInterface.TAG_IMAGE_DESCRIPTION, description.take(200))
                             setAttribute(androidx.exifinterface.media.ExifInterface.TAG_USER_COMMENT, description.take(200))

@@ -1,0 +1,7 @@
+{
+  "name": "Bussola",
+  "icon": "🧭",
+  "description": "Direzione, coordinate e satelliti · rotella: cambia vista",
+  "pixel": "location-pin",
+  "order": 6
+}

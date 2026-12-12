@@ -38,6 +38,23 @@
       });
     },
     stopSpeaking() { N && N.stopSpeaking(); },
+    // Position: GPS on only while the page is open (the launcher stops it on pause / page change).
+    //   r1.locStart(); r1.on('location', l => l.lat, l.lon, l.acc, l.alt, l.speed, l.bearing, l.sats...)
+    locStart() { N && N.locStart && N.locStart(); },
+    locStop() { N && N.locStop && N.locStop(); },
+    location() { return N && N.location ? JSON.parse(N.location()) : { allowed: false }; },
+    locFix(maxAgeMin = 30) {        // one-shot, low power -> Promise<{lat, lon...} | null>
+      return new Promise(res => {
+        if (!N || !N.locFix) return res(null);
+        const id = 'f' + (r1._fid = (r1._fid || 0) + 1);
+        const f = e => { if (e.id === id) { r1.off('location-fix', f); res(e.lat != null ? e : null); } };
+        r1.on('location-fix', f); N.locFix(id, maxAgeMin);
+      });
+    },
+    geoPhotos() { return N && N.geoPhotos ? N.geoPhotos() : false; },
+    setGeoPhotos(on) { N && N.setGeoPhotos && N.setGeoPhotos(!!on); },
+    heading(on) { N && N.heading && N.heading(!!on); },      // then r1.on('heading', e => e.deg)
+    headingInfo() { return N && N.headingInfo ? JSON.parse(N.headingInfo()) : { magnetometer: false }; },
     speaking() { return N ? N.speaking() : false; },
     openDev() { N && N.openDev(); },
     vibrate(ms = 30) { N && N.vibrate(ms); },

@@ -56,7 +56,8 @@
       { vol: 'notification', icon: 'sound-on', name: 'Notifiche', desc: 'notifiche e suoneria' },
       { vol: 'brightness', icon: 'sun', name: 'Luminosità', desc: 'schermo' },
       ...fromApps.filter(a => /gmail/i.test(a.name)),
-      { icon: 'sun', name: 'Meteo', desc: `città: ${city()}`, run: setCity },
+      { icon: 'sun', name: 'Meteo', desc: localStorage.wxMode === 'city' ? `città: ${city()}` : `posizione: automatica (riserva: ${city()})`, run: setCity },
+      { icon: 'location-pin', name: 'Posizione nelle foto', desc: r1.geoPhotos() ? 'accesa: le foto salvano dove le hai scattate' : 'spenta', run: () => { r1.setGeoPhotos(!r1.geoPhotos()); render(); } },
       { icon: 'wifi', name: 'Wi-Fi', desc: 'scegli la rete (torna indietro scorrendo dal bordo)', run: () => r1.openWifiSettings() },
       ...fromApps.filter(a => !/gmail/i.test(a.name)),
       { icon: 'sparkle', name: 'Gemini', desc: r1.geminiStatus().configured ? 'chiave salvata' : 'aggiungi la chiave gratuita', run: () => r1.open('gemini') },
@@ -118,15 +119,16 @@
   }
 
   async function setCity() {
-    const name = prompt('Città per il meteo (vuoto = automatica):', city() === 'automatica' ? '' : city());
+    const name = prompt('Città per il meteo (vuoto = posizione automatica del dispositivo):', localStorage.wxMode === 'city' ? city() : '');
     if (name === null) return;
     localStorage.removeItem('wx');                   // the home reloads the weather
-    if (!name.trim()) { localStorage.removeItem('place'); render(); return; }
+    if (!name.trim()) { localStorage.wxMode = 'auto'; render(); return; }
     try {
       const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&name=${encodeURIComponent(name.trim())}`).then(r => r.json());
       const c = g.results && g.results[0];
       if (!c) return alert('Città non trovata');
       localStorage.place = JSON.stringify({ lat: c.latitude, lon: c.longitude, city: c.name });
+      localStorage.wxMode = 'city';
     } catch (e) { alert('Niente internet'); }
     render();
   }

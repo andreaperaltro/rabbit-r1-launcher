@@ -375,14 +375,17 @@ async function startCam(isRetry) {
 }
 // screen off / app hidden: release the camera; screen on: reopen it right away
 let paused = false, again = false, wakeAt = 0, lastFrame = 0, lastTime = -1;
+// position for the photos' EXIF: the GPS is on only while the camera is (setting "Posizione nelle foto")
+function geo(on) { if (on && r1.geoPhotos()) r1.locStart(); else r1.locStop(); }
 function pauseCam() {
-  paused = true; again = false;
+  paused = true; again = false; geo(false);
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; v.srcObject = null; }
 }
 function resumeCam() {
   if (!paused && stream && stream.active) return;
-  paused = false; wakeAt = Date.now(); startCam();
+  paused = false; wakeAt = Date.now(); startCam(); geo(true);
 }
+geo(true);
 r1.on('pause', pauseCam);
 // idle: a playing <video> keeps the screen on, so after 3 min without input the camera closes
 // and the screen can turn off by itself; any touch, wheel or button reopens it

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  :root { --g: #ffd60a; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 30px 30px 10px; }
+  header h1 { margin: 0; font-family: var(--title); font-size: 24px; line-height: 1.5; color: var(--g); font-weight: normal; }
+  #dots { display: flex; gap: 8px; }
+  #dots i { width: 12px; height: 12px; border: 2px solid #fff; display: block; }
+  #dots i.on { background: #fff; }
+  .view { position: absolute; top: 86px; left: 0; right: 0; bottom: 0; display: none; }
+  .view.show { display: block; }
+  /* compass */
+  #rose { display: block; width: 360px; height: 360px; margin: 6px auto 0; image-rendering: pixelated; }
+  #deg { font-family: var(--title); font-size: 40px; line-height: 1.2; text-align: center; margin-top: 18px; }
+  #src { color: var(--dim); font-size: 28px; line-height: 1.1; text-align: center; padding: 6px 30px 0; }
+  /* coordinates */
+  #rows { padding: 0 30px; display: flex; flex-direction: column; gap: 10px; }
+  .row { border: 2px solid var(--c, #fff); border-radius: 10px; padding: 8px 12px; }
+  .row .k { font-family: var(--title); font-size: 14px; line-height: 1.6; color: var(--c, var(--g)); }
+  .row .v { font-size: 34px; line-height: 1.05; }
+  .row.big .v { font-size: 38px; }
+  #wait { color: var(--dim); font-size: 28px; line-height: 1.15; padding: 4px 30px; }
+</style>
+</head>
+<body>
+<header><h1>Bussola</h1><div id="dots"><i class="on"></i><i></i></div></header>
+
+<div class="view show" id="v0">
+  <canvas id="rose" width="120" height="120"></canvas>
+  <div id="deg">--</div>
+  <div id="src"></div>
+</div>
+
+<div class="view" id="v1">
+  <div id="wait"></div>
+  <div id="rows"></div>
+</div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const RED = '#ff4d4d', Y = getComputedStyle(document.documentElement).getPropertyValue('--g').trim();
+  const info = r1.headingInfo();
+  let view = 0, loc = r1.location(), sensorDeg = null, shown = null;
+
+  // ── wheel: compass <-> coordinates
+  function setView(n) {
+    view = (n + 2) % 2;
+    [0, 1].forEach(i => { $('v' + i).classList.toggle('show', i === view); $('dots').children[i].classList.toggle('on', i === view); });
+    r1.vibrate(8); draw();
+  }
+  r1.on('wheel', e => setView(view + (e.dir === 'down' ? 1 : -1)));
+  ['v0', 'v1'].forEach(id => $(id).onclick = () => setView(view + 1));
+
+  // ── position: on only while this app is open (the launcher stops it on pause and page change)
+  r1.locStart();
+  r1.on('resume', () => { r1.locStart(); if (info.magnetometer) r1.heading(true); });
+  r1.on('location', l => { loc = Object.assign({ allowed: true, enabled: true }, l); draw(); });
+  if (info.magnetometer) { r1.heading(true); r1.on('heading', e => { sensorDeg = e.deg; draw(); }); }
+
+  // heading: the magnetometer if there is one; the R1 has none, so the GPS course while you walk
+  function heading() {
+    if (sensorDeg != null) return { deg: sensorDeg, src: 'sensore magnetico' };
+    if (loc.bearing != null && (loc.speed || 0) > 1.2 && (loc.acc || 99) < 20 && loc.age < 10) return { deg: loc.bearing, src: 'direzione dal GPS' };
+    return null;
+  }
+  const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  const card = d => CARD[Math.round(((d % 360) + 360) % 360 / 45) % 8];
+
+  // ── compass rose: drawn small, rotated, then snapped to solid pixels and scaled up 3x
+  const cv = $('rose'), cx = cv.getContext('2d');
+  function rose(deg, live) {
+    const W = 120, c = W / 2;
+    cx.clearRect(0, 0, W, W);
+    cx.save(); cx.translate(c, c); cx.rotate(-(deg || 0) * Math.PI / 180);
+    cx.strokeStyle = live ? '#fff' : '#666'; cx.lineWidth = 2;
+    cx.beginPath(); cx.arc(0, 0, 50, 0, Math.PI * 2); cx.stroke();
+    for (let a = 0; a < 360; a += 15) {
+      const r = a % 90 === 0 ? 40 : a % 45 === 0 ? 43 : 46, t = a * Math.PI / 180;
+      cx.lineWidth = a % 45 === 0 ? 2 : 1;
+      cx.beginPath(); cx.moveTo(Math.sin(t) * r, -Math.cos(t) * r); cx.lineTo(Math.sin(t) * 50, -Math.cos(t) * 50); cx.stroke();
+    }
+    cx.font = '8px "Press Start 2P"'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    [['N', 0], ['E', 90], ['S', 180], ['O', 270]].forEach(([l, a]) => {
+      const t = a * Math.PI / 180;
+      cx.save(); cx.translate(Math.sin(t) * 31, -Math.cos(t) * 31); cx.rotate(t);
+      cx.fillStyle = l === 'N' ? (live ? RED : '#7a2a2a') : (live ? '#fff' : '#666'); cx.fillText(l, 0, 1); cx.restore();
+    });
+    // north half of the needle in red, south half white
+    cx.fillStyle = live ? RED : '#7a2a2a';
+    cx.beginPath(); cx.moveTo(0, -22); cx.lineTo(5, 0); cx.lineTo(-5, 0); cx.closePath(); cx.fill();
+    cx.fillStyle = live ? '#fff' : '#666';
+    cx.beginPath(); cx.moveTo(0, 22); cx.lineTo(5, 0); cx.lineTo(-5, 0); cx.closePath(); cx.fill();
+    cx.restore();
+    // fixed marker: where the R1 points
+    cx.fillStyle = Y; cx.beginPath(); cx.moveTo(c, 2); cx.lineTo(c + 5, 9); cx.lineTo(c - 5, 9); cx.closePath(); cx.fill();
+    // pixel-art look: no anti-aliasing, every pixel either solid or empty
+    const im = cx.getImageData(0, 0, W, W), d = im.data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 110) d[i] = 0; else { d[i] = 255; }
+    cx.putImageData(im, 0, 0);
+  }
+
+  // ── coordinates
+  function dms(v, pos, neg) {
+    const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), s = ((a - d) * 3600 - m * 60).toFixed(1);
+    return `${d}° ${String(m).padStart(2, '0')}' ${s.padStart(4, '0')}" ${v >= 0 ? pos : neg}`;
+  }
+  function ago(s) { return s < 5 ? 'ora' : s < 60 ? `${s} s fa` : s < 3600 ? `${Math.round(s / 60)} min fa` : `${Math.round(s / 3600)} h fa`; }
+  function problem() {
+    if (!loc.allowed) return 'Manca il permesso posizione per il launcher.';
+    if (!loc.enabled) return 'La posizione è spenta nelle impostazioni di Android.';
+    return '';
+  }
+  function rows() {
+    const p = problem(), sats = loc.sats >= 0 ? `${loc.sats} usati · ${loc.satsSeen} visti` : '—';
+    $('wait').textContent = p || (loc.lat == null ? 'Cerco i satelliti… all\'aperto è molto più veloce.' :
+      loc.age > 120 ? `Ultima posizione ${ago(loc.age)}: cerco quella nuova…` : '');
+    const R = [];
+    if (loc.lat != null) {
+      R.push(['Latitudine', dms(loc.lat, 'N', 'S'), 'big'], ['Longitudine', dms(loc.lon, 'E', 'O'), 'big'],
+        ['Decimali', `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}`]);
+      R.push(['Altitudine · precisione', `${loc.alt != null ? Math.round(loc.alt) + ' m' : '—'} · ${loc.acc != null ? '±' + Math.round(loc.acc) + ' m' : '—'}`]);
+      R.push(['Velocità · aggiornata', `${loc.speed != null ? (loc.speed * 3.6).toFixed(1) + ' km/h' : '—'} · ${ago(loc.age)}`]);
+    }
+    R.push(['Satelliti', sats]);
+    $('rows').innerHTML = '';
+    R.forEach(([k, v, cls]) => {
+      const el = document.createElement('div'); el.className = 'row' + (cls ? ' ' + cls : '');
+      el.innerHTML = '<div class="k"></div><div class="v"></div>';
+      el.querySelector('.k').textContent = k; el.querySelector('.v').textContent = v;
+      $('rows').appendChild(el);
+    });
+  }
+
+  function draw() {
+    if (view === 1) return rows();
+    const h = heading();
+    if (h) {
+      // smooth the turn a little (shortest way round)
+      shown = shown == null ? h.deg : shown + ((((h.deg - shown) % 360) + 540) % 360 - 180) * 0.35;
+      rose(shown, true);
+      const d = Math.round(((shown % 360) + 360) % 360);
+      $('deg').textContent = `${d}° ${card(d)}`;
+      $('src').textContent = h.src;
+    } else {
+      rose(shown || 0, false);
+      $('deg').textContent = '--';
+      $('src').textContent = problem() || (info.magnetometer ? 'calibra: muovi l\'R1 a forma di 8' :
+        'L\'R1 non ha la bussola magnetica: cammina e la direzione arriva dal GPS.');
+    }
+  }
+  document.fonts.ready.then(draw); draw();
+  setInterval(() => { if (loc.lat != null) loc.age = Math.round((Date.now() - loc.time) / 1000); draw(); }, 1000);
+</script>
+</body>
+</html>

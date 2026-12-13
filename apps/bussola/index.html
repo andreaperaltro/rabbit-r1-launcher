@@ -60,13 +60,48 @@
   // ── position: on only while this app is open (the launcher stops it on pause and page change)
   r1.locStart();
   r1.on('resume', () => { r1.locStart(); if (info.magnetometer) r1.heading(true); });
-  r1.on('location', l => { loc = Object.assign({ allowed: true, enabled: true }, l); draw(); });
+  r1.on('location', l => { loc = Object.assign({ allowed: true, enabled: true }, l); course(); draw(); });
+
+  // A course from the way you moved, for walking too slow for the GPS's own (indoors, strolling):
+  // only once the distance is well over the error of both fixes, so no made-up direction.
+  let anchor = null, moved = null;          // moved: { deg, t, alpha }
+  const R = 6371000, rad = Math.PI / 180;
+  function course() {
+    if (loc.lat == null || loc.provider !== 'gps' || loc.age > 5 || (loc.acc || 99) > 15) return;
+    const now = Date.now();
+    if (!anchor || now - anchor.t > 90000) { anchor = { lat: loc.lat, lon: loc.lon, acc: loc.acc, t: now }; return; }
+    const dy = (loc.lat - anchor.lat) * rad * R, dx = (loc.lon - anchor.lon) * rad * R * Math.cos(loc.lat * rad);
+    const dist = Math.hypot(dx, dy), need = Math.max(8, 2 * (loc.acc + anchor.acc));
+    if (dist < need) return;
+    moved = { deg: norm(Math.atan2(dx, dy) / rad), t: now, alpha };
+    if (alpha != null) cal = { off: moved.deg + alpha, t: now };
+    anchor = { lat: loc.lat, lon: loc.lon, acc: loc.acc, t: now };
+  }
   if (info.magnetometer) { r1.heading(true); r1.on('heading', e => { sensorDeg = e.deg; draw(); }); }
 
-  // heading: the magnetometer if there is one; the R1 has none, so the GPS course while you walk
+  // ── gyroscope: the WebView's relative orientation (alpha grows turning left, no north in it).
+  // A GPS course pins it to north; then it holds the direction while you stand still.
+  let alpha = null, cal = null, drawQ = false;   // cal: { off, t } with heading = off - alpha
+  addEventListener('deviceorientation', e => {
+    if (e.alpha == null) return; alpha = e.alpha;
+    if (!drawQ) { drawQ = true; requestAnimationFrame(() => { drawQ = false; if (view === 0) draw(); }); }
+  });
+  const HOLD = 10 * 60;                              // s: after this the drift is too much to show
+  const norm = d => ((d % 360) + 360) % 360;
+
+  // heading: the magnetometer if there is one; the R1 has none: the GPS course while you walk,
+  // then the gyroscope from there on (estimated: it drifts, so it fades and is reset by the GPS)
   function heading() {
-    if (sensorDeg != null) return { deg: sensorDeg, src: 'sensore magnetico' };
-    if (loc.bearing != null && (loc.speed || 0) > 1.2 && (loc.acc || 99) < 20 && loc.age < 10) return { deg: loc.bearing, src: 'direzione dal GPS' };
+    if (sensorDeg != null) return { deg: sensorDeg, src: 'sensore magnetico', q: 1 };
+    if (loc.bearing != null && (loc.speed || 0) > ((loc.acc || 99) < 10 ? .8 : 1.2) && (loc.acc || 99) < 20 && loc.age < 10) {
+      if (alpha != null) cal = { off: loc.bearing + alpha, t: Date.now() };
+      return { deg: loc.bearing, src: 'direzione dal GPS', q: 1 };
+    }
+    if (moved && Date.now() - moved.t < 5000 && alpha == null) return { deg: moved.deg, src: 'direzione dal percorso', q: 1 };
+    if (cal && alpha != null) {
+      const age = (Date.now() - cal.t) / 1000;
+      if (age < HOLD) return { deg: norm(cal.off - alpha), src: `stimata col giroscopio · orientata ${ago(Math.round(age))}`, q: 1 - .6 * age / HOLD };
+    }
     return null;
   }
   const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
@@ -74,11 +109,12 @@
 
   // ── compass rose: drawn small, rotated, then snapped to solid pixels and scaled up 3x
   const cv = $('rose'), cx = cv.getContext('2d');
-  function rose(deg, live) {
-    const W = 120, c = W / 2;
+  function rose(deg, q) {                // q: 1 sure, less = estimated (dimmer), 0 = no direction
+    const W = 120, c = W / 2, live = q > 0;
+    const g = Math.round(102 + 153 * q), WH = `rgb(${g},${g},${g})`, RD = q > 0 ? `rgb(255,${Math.round(77 * q)},${Math.round(77 * q)})` : '#7a2a2a';
     cx.clearRect(0, 0, W, W);
     cx.save(); cx.translate(c, c); cx.rotate(-(deg || 0) * Math.PI / 180);
-    cx.strokeStyle = live ? '#fff' : '#666'; cx.lineWidth = 2;
+    cx.strokeStyle = WH; cx.lineWidth = 2;
     cx.beginPath(); cx.arc(0, 0, 50, 0, Math.PI * 2); cx.stroke();
     for (let a = 0; a < 360; a += 15) {
       const r = a % 90 === 0 ? 40 : a % 45 === 0 ? 43 : 46, t = a * Math.PI / 180;
@@ -89,12 +125,12 @@
     [['N', 0], ['E', 90], ['S', 180], ['O', 270]].forEach(([l, a]) => {
       const t = a * Math.PI / 180;
       cx.save(); cx.translate(Math.sin(t) * 31, -Math.cos(t) * 31); cx.rotate(t);
-      cx.fillStyle = l === 'N' ? (live ? RED : '#7a2a2a') : (live ? '#fff' : '#666'); cx.fillText(l, 0, 1); cx.restore();
+      cx.fillStyle = l === 'N' ? RD : WH; cx.fillText(l, 0, 1); cx.restore();
     });
     // north half of the needle in red, south half white
-    cx.fillStyle = live ? RED : '#7a2a2a';
+    cx.fillStyle = RD;
     cx.beginPath(); cx.moveTo(0, -22); cx.lineTo(5, 0); cx.lineTo(-5, 0); cx.closePath(); cx.fill();
-    cx.fillStyle = live ? '#fff' : '#666';
+    cx.fillStyle = WH;
     cx.beginPath(); cx.moveTo(0, 22); cx.lineTo(5, 0); cx.lineTo(-5, 0); cx.closePath(); cx.fill();
     cx.restore();
     // fixed marker: where the R1 points
@@ -143,15 +179,17 @@
     if (h) {
       // smooth the turn a little (shortest way round)
       shown = shown == null ? h.deg : shown + ((((h.deg - shown) % 360) + 540) % 360 - 180) * 0.35;
-      rose(shown, true);
+      rose(shown, h.q);
       const d = Math.round(((shown % 360) + 360) % 360);
       $('deg').textContent = `${d}° ${card(d)}`;
       $('src').textContent = h.src;
     } else {
-      rose(shown || 0, false);
+      rose(shown || 0, 0);
       $('deg').textContent = '--';
       $('src').textContent = problem() || (info.magnetometer ? 'calibra: muovi l\'R1 a forma di 8' :
-        'L\'R1 non ha la bussola magnetica: cammina e la direzione arriva dal GPS.');
+        loc.lat == null ? 'Cerco i satelliti… all\'aperto è molto più veloce.' :
+        (loc.acc || 99) > 15 ? `Precisione ±${Math.round(loc.acc)} m: troppo bassa per orientarsi. All'aperto va molto meglio.` :
+        `Cammina in linea retta, con l'R1 davanti a te, per circa ${Math.round(Math.max(8, 4 * loc.acc))} m: così la bussola si orienta (precisione ±${Math.round(loc.acc)} m).`);
     }
   }
   document.fonts.ready.then(draw); draw();

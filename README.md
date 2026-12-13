@@ -65,7 +65,14 @@ Screenshots use the built-in demo data, not real notifications.
   may use the conversations to improve its products. Needs Wi-Fi.
 - **Bussola** (compass): pixel-art compass rose and a coordinates view (latitude/longitude, altitude,
   accuracy, speed, satellites); the wheel switches view. The R1 has no magnetometer, so the direction comes
-  from the GPS course while you move (about 4 km/h or more); standing still, the rose stays grey.
+  from walking: the GPS course, or the line between two GPS fixes far enough apart for their error (about
+  20 m in a straight line, best outdoors). Then the gyroscope holds it while you stand still and turn, shown
+  as estimated and fading as it drifts (10 min), until the next walk sets it again. No direction is made up:
+  until then the rose stays grey and says how far to walk.
+
+  | Not oriented yet | Oriented (gyroscope) | Coordinates (sample position) |
+  |---|---|---|
+  | ![](docs/screens/bussola-walk.png) | ![](docs/screens/bussola.png) | ![](docs/screens/bussola-coords.png) |
 - **Native bottom menu** (swipe up from the bottom edge) and a **custom power menu**
   (power off / restart / sleep).
 - **Back gesture**: swipe from the left edge.
@@ -308,6 +315,9 @@ apps/                                  mini-apps (camera, rullino, notifiche, im
 The GPS works on this GSI (indoors it found a fix in a few seconds). The launcher turns it on only while a
 page needs it, the Bussola and the Camera, and stops it when the page closes or the screen turns off: no
 location use in the background. The weather uses a one-off, low-power reading instead.
+
+The Bussola gets its direction from the path you walk (about 20 m in a straight line, best outdoors:
+indoors the GPS error is often as large as the steps you take) and holds it with the gyroscope.
 
 **Privacy: the position in photos is on by default.** Photos taken with the Camera save where they were taken
 (GPS latitude, longitude and altitude in the EXIF, only from a fix less than 2 minutes old). Photos you share

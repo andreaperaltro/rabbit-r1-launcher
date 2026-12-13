@@ -330,9 +330,14 @@ function draw(w, h, timeSeed) {
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
+// The viewfinder draws once per new camera frame, not on every screen refresh: the sensor gives
+// ~25 fps at full size, so the extra draws only re-uploaded the same 1440×1920 frame (14 ms each).
+const rvfc = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+let loopId = 0, loopAt = 0;
 function loop() {
-  if (v.readyState >= 2 && !busy && canvas.width === 480) draw(480, 640, performance.now() / 1000);
-  requestAnimationFrame(loop);
+  loopAt = performance.now();
+  if (v.readyState >= 2 && !busy && canvas.width === 480) draw(480, 640, loopAt / 1000);
+  if (rvfc) loopId = v.requestVideoFrameCallback(loop); else requestAnimationFrame(loop);
 }
 
 // ───────────────────────── camera (one motorized camera: back/front) ─────────────────────────
@@ -405,6 +410,8 @@ document.addEventListener('visibilitychange', () => document.hidden ? pauseCam()
 setInterval(() => {
   if (paused || busy || document.hidden) return;
   const now = performance.now();
+  // frames arrive but the per-frame loop was lost (e.g. with a new stream): start it again
+  if (rvfc && v.readyState >= 2 && now - loopAt > 1500) { v.cancelVideoFrameCallback(loopId); loop(); }
   if (v.currentTime !== lastTime) { lastTime = v.currentTime; lastFrame = now; return; }
   if (now - lastFrame > 1200) { lastFrame = now; console.log('camera stalled: reopening'); startCam(); }
 }, 400);

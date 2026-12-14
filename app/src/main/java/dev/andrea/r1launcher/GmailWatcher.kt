@@ -46,7 +46,10 @@ object GmailWatcher {
     fun checkSoon() { soon = true; poke() }
     @Volatile var onStatus: (() -> Unit)? = null
 
-    private fun prefs(ctx: Context): SharedPreferences {
+    // opening the encrypted store costs ~300 ms: open it once
+    @Volatile private var store: SharedPreferences? = null
+    private fun prefs(ctx: Context): SharedPreferences = store ?: synchronized(this) { store ?: open(ctx.applicationContext).also { store = it } }
+    private fun open(ctx: Context): SharedPreferences {
         val key = MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         return EncryptedSharedPreferences.create(
             ctx, "gmail_secure", key,

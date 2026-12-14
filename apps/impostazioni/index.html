@@ -72,8 +72,11 @@
   // ── Settings in groups. Root: one row per group with a one-line summary; inside a group its
   // entries. The header shows the path ("< Settings > Rete"); back goes up one level.
   // The "setting" mini-apps (Account Gmail, Test controlli...) go in Account e servizi / Sistema.
+  // the list of installed mini-apps is slow to read (~90 ms): read it again at most every 10 s
+  let appsAt = 0, appsList = [];
+  const settingApps = () => { if (performance.now() - appsAt > 10000) { appsList = r1.apps(); appsAt = performance.now(); } return appsList; };
   function groups() {
-    const fromApps = r1.apps().filter(a => a.kind === 'setting')
+    const fromApps = settingApps().filter(a => a.kind === 'setting')
       .map(a => ({ icon: a.pixel || 'cog', name: a.name, desc: a.description, run: () => r1.open(a.id) }));
     const vol = k => { const v = r1.volume(k); return v.max ? Math.round(100 * v.level / v.max) + '%' : '—'; };
     const wu = r1.wifiUpdateStatus() || {}, wx = localStorage.wxMode === 'city' ? city() : 'automatica';
@@ -152,7 +155,7 @@
       '<div class="vb"><button class="vbtn">-</button><div class="bar"></div><button class="vbtn">+</button></div>';
     el.querySelector('.vh').prepend(r1icon(v.level > 0 ? e.icon : 'sound-mute', 48));
     el.querySelector('.nm').textContent = e.name;
-    el.querySelector('.ds').textContent = ed ? 'gira la rotella' : e.desc;
+    el.querySelector('.ds').textContent = ed ? 'gira la rotella' : v.charging ? 'in carica: 100% (cambiala qui)' : e.desc;
     el.querySelector('.val').textContent = `${v.level}/${v.max}`;
     const bar = el.querySelector('.bar');
     for (let k = 0; k < v.max; k++) {
@@ -357,13 +360,19 @@
     } });
   }
 
+  // moving the selection only swaps the highlight (no rebuild of the page: that took up to ~1 s)
+  function moveSel(box, from, to) {
+    box.children[from]?.classList.remove('sel'); box.children[to]?.classList.add('sel');
+    box.children[to]?.scrollIntoView({ block: 'nearest' });
+  }
   r1.on('wheel', e => {
-    if (panelOpen()) { const n = Math.max(0, Math.min(prows.length - 1, psel + (e.dir === 'down' ? 1 : -1))); if (n !== psel) { psel = n; r1.vibrate(8); paintPanel(); } return; }
+    if (panelOpen()) { const n = Math.max(0, Math.min(prows.length - 1, psel + (e.dir === 'down' ? 1 : -1))); if (n !== psel) { moveSel($('prows'), psel, n); psel = n; r1.vibrate(8); } return; }
     const it = items[sel];
     if (editing && it && it.vol) return setVol(it.vol, r1.volume(it.vol).level + (e.dir === 'up' ? 1 : -1));
-    sel = Math.max(0, Math.min(items.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
-    editing = false;
-    render();
+    const n = Math.max(0, Math.min(items.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
+    if (n === sel) return;
+    if (editing) { editing = false; sel = n; render(); return; }
+    moveSel($('list'), sel, n); sel = n; r1.vibrate(8);
   });
   // side button: start/stop changing the volume, or open the selected entry
   r1.on('button', e => {

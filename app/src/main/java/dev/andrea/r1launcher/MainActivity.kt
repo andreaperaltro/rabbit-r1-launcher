@@ -81,7 +81,9 @@ class MainActivity : Activity(), SensorEventListener {
     /** Side button: press = the app's action, double press = sleep, hold 3 s = power menu. */
     private val sideButton by lazy {
         SideButton(onEvent = { onButton(it) }, sleep = { sleepNow() }, powerMenu = { KeyBus.service?.powerMenu() },
-            instant = { dock.visibility != View.VISIBLE && web.url?.contains("/apps/camera/") == true })
+            // instant press (no 300 ms wait for a double press) in the Camera, in the menu and in pages that
+            // take the button (Settings, Share menu): a double press still sleeps
+            instant = { dock.visibility == View.VISIBLE || pageWantsButton || web.url?.contains("/apps/camera/") == true })
     }
     private lateinit var root: android.widget.FrameLayout
 
@@ -229,7 +231,7 @@ class MainActivity : Activity(), SensorEventListener {
     private val powerReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context, i: Intent) {
             val now = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
-            if (now != plugged) { plugged = now; applyBrightness() }
+            if (now != plugged) { plugged = now; chargeFull = now; applyBrightness() }
             if (plugged) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -460,9 +462,12 @@ class MainActivity : Activity(), SensorEventListener {
     private val BRIGHT_STEPS = 10
     private var plugged = false
     private var ownBright = -1f              // window brightness chosen in Settings when the system one can't be written
-    /** Plugged in: full brightness. On battery: the level chosen in Settings. */
+    /** true from plugging in until the brightness is changed in Settings: full brightness while charging */
+    private var chargeFull = false
+    /** Plugged in: full brightness, until you move the brightness in Settings (then that level, while it stays
+     *  plugged in). On battery: the level chosen in Settings. */
     private fun applyBrightness() {
-        window.attributes = window.attributes.apply { screenBrightness = if (plugged) 1f else ownBright }
+        window.attributes = window.attributes.apply { screenBrightness = if (plugged && chargeFull) 1f else ownBright }
     }
     private fun brightnessLevel(): Int {
         val w = ownBright
@@ -471,6 +476,7 @@ class MainActivity : Activity(), SensorEventListener {
         return ((v * BRIGHT_STEPS + 127) / 255).coerceIn(1, BRIGHT_STEPS)
     }
     private fun setBrightnessLevel(level: Int) {
+        chargeFull = false
         val v = (level.coerceIn(1, BRIGHT_STEPS) * 255 / BRIGHT_STEPS).coerceAtLeast(8)
         if (android.provider.Settings.System.canWrite(this)) {
             val cr = contentResolver
@@ -1236,14 +1242,16 @@ class MainActivity : Activity(), SensorEventListener {
 
         /** Volume of "music" (media) or "notification" (notifications + ringtone): { level, max }. */
         @JavascriptInterface fun volume(stream: String): String {
-            if (stream == "brightness") return JSONObject().put("level", brightnessLevel()).put("max", BRIGHT_STEPS).toString()
+            if (stream == "brightness") return if (plugged && chargeFull)
+                JSONObject().put("level", BRIGHT_STEPS).put("max", BRIGHT_STEPS).put("charging", true).toString()
+                else JSONObject().put("level", brightnessLevel()).put("max", BRIGHT_STEPS).toString()
             val am = getSystemService(android.media.AudioManager::class.java)
             val s = streamOf(stream)
             return JSONObject().put("level", am.getStreamVolume(s)).put("max", am.getStreamMaxVolume(s)).toString()
         }
         /** Sets the volume (clamped), plays a short beep on that stream, returns the new { level, max }. */
         @JavascriptInterface fun setVolume(stream: String, level: Int, beep: Boolean): String {
-            if (stream == "brightness") { main.post { setBrightnessLevel(level) }; return JSONObject().put("level", level.coerceIn(1, BRIGHT_STEPS)).put("max", BRIGHT_STEPS).toString() }
+            if (stream == "brightness") { chargeFull = false; main.post { setBrightnessLevel(level) }; return JSONObject().put("level", level.coerceIn(1, BRIGHT_STEPS)).put("max", BRIGHT_STEPS).toString() }
             val am = getSystemService(android.media.AudioManager::class.java)
             val s = streamOf(stream)
             val v = level.coerceIn(0, am.getStreamMaxVolume(s))

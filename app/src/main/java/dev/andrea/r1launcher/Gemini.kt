@@ -22,7 +22,10 @@ object Gemini {
     /** tried in order after the chosen model */
     private val FALLBACK = listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite")
 
-    private fun prefs(ctx: Context): SharedPreferences {
+    // opening the encrypted store costs ~300 ms (key from the keystore): open it once
+    @Volatile private var store: SharedPreferences? = null
+    private fun prefs(ctx: Context): SharedPreferences = store ?: synchronized(this) { store ?: open(ctx.applicationContext).also { store = it } }
+    private fun open(ctx: Context): SharedPreferences {
         val key = MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         return EncryptedSharedPreferences.create(
             ctx, "gemini_secure", key,

@@ -87,7 +87,8 @@ Screenshots use the built-in demo data, not real notifications.
   volume), Rete (Wi-Fi, Aggiorna via Wi-Fi), Posizione e meteo, Account e servizi (Gmail, Gemini),
   **Memoria** (free space, what takes it, empty the cache, delete photos older than 1–12 months after a
   confirm with Annulla preselected), Sistema (info, controls test, dev).
-- **Screen and battery**: screen off after 3 min idle on battery; always on at 100% while plugged in.
+- **Screen and battery**: screen off after 3 min idle on battery; always on while plugged in, at 100% until
+  you change the brightness in Settings (that level then holds until the next time it is plugged in).
   The Camera closes itself after 3 min without use.
 
 
@@ -126,7 +127,7 @@ different random one (position, colour, size) for every photo.
 | R1 hardware | Android event | In the launcher |
 |---|---|---|
 | Scroll wheel | `KEYCODE_DPAD_UP` / `DOWN` | `r1.on('wheel', e => e.dir)`; moves the selection; in the Camera it changes film |
-| Side button, single press | remapped to `F12` (see `button-remap.sh`) | app action (the Camera shoots); elsewhere it opens the Camera |
+| Side button, single press | remapped to `F12` (see `button-remap.sh`) | app action (the Camera shoots; in menus and Settings it chooses, right away); elsewhere it opens the Camera after a 300 ms wait for a double press |
 | Side button, double press | | sleep (screen off) |
 | Side button, hold | | our power menu (a very long hold falls back to Android's own) |
 | Rotating camera | two camera devices | the Camera's flip button (bottom right) switches between them |

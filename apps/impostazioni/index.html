@@ -7,8 +7,12 @@
 <link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
 <style>
   html, body { height: 100%; overflow: hidden; }
-  h1 { margin: 0; padding: 30px 30px 10px; font-size: 24px; color: var(--accent); }
-  #list { position: absolute; top: 71px; bottom: 0; left: 0; right: 0; overflow-y: auto; padding: 10px 30px 30px; scrollbar-width: none; }
+  /* header: path of where you are ("< Settings > Rete") and the page name; tap the path to go back */
+  .crumb { font-family: var(--title); font-size: 13px; color: var(--dim); line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crumb:empty { display: none; }
+  #hdr { padding: 26px 30px 10px; }
+  h1 { margin: 0; font-size: 24px; color: var(--accent); }
+  #list { position: absolute; top: 71px; /* set from the header */ bottom: 0; left: 0; right: 0; overflow-y: auto; padding: 10px 30px 30px; scrollbar-width: none; }
   #list::-webkit-scrollbar { display: none; }
   .it { display: flex; align-items: center; gap: 20px; padding: 10px 20px; margin: 0 0 10px; border-radius: 10px;
     border: 2px solid #fff; }
@@ -37,38 +41,91 @@
   #info .row span:first-child { color: var(--dim); }
   #info .row span:last-child { text-align: right; word-break: break-all; }
   #info button { position: absolute; left: 30px; right: 30px; bottom: 30px; }
+  /* panels (Memoria, Aggiorna via Wi-Fi, confirm): full screen, rows like the main list, wheel + side button */
+  #panel { position: absolute; inset: 0; background: #000; display: none; flex-direction: column; padding: 30px 30px 20px; }
+  #panel h2 { margin: 0 0 14px; font-family: var(--title); font-size: 21px; color: var(--accent); }
+  #phead { font-size: 26px; line-height: 1.1; margin-bottom: 14px; }
+  #phead .big { font-family: var(--title); font-size: 20px; color: var(--accent); word-break: break-all; margin: 4px 0 8px; }
+  #phead .dim { color: var(--dim); }
+  #phead .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 2px solid #222; font-size: 28px; }
+  #phead .row span:first-child { color: var(--dim); }
+  #phead .row span:last-child { text-align: right; word-break: break-all; }
+  #phead .bar { height: 28px; margin: 6px 0 8px; }
+  #prows { flex: 1; overflow-y: auto; scrollbar-width: none; }
+  #prows::-webkit-scrollbar { display: none; }
+  #prows .it .px { --px-size: 32px; }
+  #prows .nm { font-size: 32px; }
+  #prows .ds { font-size: 22px; }
+  #prows .it.danger { border-color: #ff4d4d; color: #ff4d4d; }
+  #prows .it.danger.sel { background: #ff4d4d; color: #000; }
+  #prows .it.off { opacity: .45; }
 </style>
 </head>
 <body>
-<h1>Settings</h1>
+<div id="hdr"><div id="crumb" class="crumb"></div><h1 id="ttl">Settings</h1></div>
 <div id="list"></div>
-<div id="info"><h2>Info</h2><div id="rows"></div><button id="infoClose" class="r1-btn primary">chiudi</button></div>
+<div id="panel"><div id="pcrumb" class="crumb"></div><h2 id="ptitle"></h2><div id="phead"></div><div id="prows"></div></div>
 <script>
   const $ = id => document.getElementById(id);
   const city = () => (JSON.parse(localStorage.place || 'null') || {}).city || 'automatica';
 
-  // the "setting" mini-apps (Account Gmail, Test controlli...) + built-in entries
-  function entries() {
+  // ── Settings in groups. Root: one row per group with a one-line summary; inside a group its
+  // entries. The header shows the path ("< Settings > Rete"); back goes up one level.
+  // The "setting" mini-apps (Account Gmail, Test controlli...) go in Account e servizi / Sistema.
+  function groups() {
     const fromApps = r1.apps().filter(a => a.kind === 'setting')
       .map(a => ({ icon: a.pixel || 'cog', name: a.name, desc: a.description, run: () => r1.open(a.id) }));
+    const vol = k => { const v = r1.volume(k); return v.max ? Math.round(100 * v.level / v.max) + '%' : '—'; };
+    const wu = r1.wifiUpdateStatus() || {}, wx = localStorage.wxMode === 'city' ? city() : 'automatica';
     return [
-      { vol: 'music', icon: 'sound-on', name: 'Volume', desc: 'musica e media' },
-      { vol: 'notification', icon: 'sound-on', name: 'Notifiche', desc: 'notifiche e suoneria' },
-      { vol: 'brightness', icon: 'sun', name: 'Luminosità', desc: 'schermo' },
-      ...fromApps.filter(a => /gmail/i.test(a.name)),
-      { icon: 'sun', name: 'Meteo', desc: localStorage.wxMode === 'city' ? `città: ${city()}` : `posizione: automatica (riserva: ${city()})`, run: setCity },
-      { icon: 'location-pin', name: 'Posizione nelle foto', desc: r1.geoPhotos() ? 'accesa: le foto salvano dove le hai scattate' : 'spenta', run: () => { r1.setGeoPhotos(!r1.geoPhotos()); render(); } },
-      { icon: 'wifi', name: 'Wi-Fi', desc: 'scegli la rete (torna indietro scorrendo dal bordo)', run: () => r1.openWifiSettings() },
-      ...fromApps.filter(a => !/gmail/i.test(a.name)),
-      { icon: 'sparkle', name: 'Gemini', desc: r1.geminiStatus().configured ? 'chiave salvata' : 'aggiungi la chiave gratuita', run: () => r1.open('gemini') },
-      { icon: 'code', name: 'Dev (dal Mac)', desc: 'app in prova da localhost:8080', run: () => r1.openDev() },
-      { icon: 'info-circle', name: 'Info', desc: 'batteria, sistema, rete', run: showInfo },
+      { icon: 'sun', name: 'Schermo e suoni', sum: () => `luminosità ${vol('brightness')} · media ${vol('music')}`, items: () => [
+        { vol: 'brightness', icon: 'sun', name: 'Luminosità', desc: 'schermo' },
+        { vol: 'music', icon: 'sound-on', name: 'Volume', desc: 'musica e media' },
+        { vol: 'notification', icon: 'sound-on', name: 'Notifiche', desc: 'notifiche e suoneria' },
+      ] },
+      { icon: 'wifi', name: 'Rete', sum: () => (wu.ssid || (r1.online() ? 'connesso' : 'non connesso')) + (wu.on ? ' · aggiornamento acceso' : ''), items: () => [
+        { icon: 'wifi', name: 'Wi-Fi', desc: 'scegli la rete (torna indietro scorrendo dal bordo)', run: () => r1.openWifiSettings() },
+        { icon: 'download', name: 'Aggiorna via Wi-Fi', desc: wifiUpdDesc(), run: openWifiUpdate },
+      ] },
+      { icon: 'location-pin', name: 'Posizione e meteo', sum: () => `meteo: ${wx} · foto ${r1.geoPhotos() ? 'con' : 'senza'} posizione`, items: () => [
+        { icon: 'sun', name: 'Meteo', desc: localStorage.wxMode === 'city' ? `città: ${city()}` : `posizione: automatica (riserva: ${city()})`, run: setCity },
+        { icon: 'location-pin', name: 'Posizione nelle foto', desc: r1.geoPhotos() ? 'accesa: le foto salvano dove le hai scattate' : 'spenta', run: () => { r1.setGeoPhotos(!r1.geoPhotos()); render(); } },
+      ] },
+      { icon: 'envelope', name: 'Account e servizi', sum: () => accountSummary(fromApps), items: () => [
+        ...fromApps.filter(a => /gmail/i.test(a.name)),
+        { icon: 'sparkle', name: 'Gemini', desc: r1.geminiStatus().configured ? 'chiave salvata' : 'aggiungi la chiave gratuita', run: () => r1.open('gemini') },
+      ] },
+      { icon: 'archive', name: 'Memoria', sum: memDesc, run: openMemory },
+      { icon: 'cog', name: 'Sistema', sum: () => { const b = r1.battery(); return (b.level >= 0 ? `batteria ${b.level}%` : 'batteria —') + ' · info, sviluppo'; }, credits: true, items: () => [
+        { icon: 'info-circle', name: 'Info', desc: 'batteria, sistema, rete', run: showInfo },
+        ...fromApps.filter(a => !/gmail/i.test(a.name)),
+        { icon: 'code', name: 'Dev (dal Mac)', desc: 'app in prova da localhost:8080', run: () => r1.openDev() },
+      ] },
     ];
   }
+  function accountSummary(fromApps) {
+    const on = [];
+    if (fromApps.some(a => /gmail/i.test(a.name))) on.push('Gmail');
+    if (r1.geminiStatus().configured) on.push('Gemini');
+    return on.length ? on.join(' · ') : 'nessun account collegato';
+  }
+  let cur = null;                 // index of the open group, or null on the main page
+  const selOf = {};               // remembered selection per level ('root', or the group index)
+  const where = () => cur == null ? ['Settings'] : ['Settings', groups()[cur].name];
+  function enter(i) { selOf.root = sel; cur = i; sel = selOf[i] || 0; editing = false; r1.vibrate(15); render(); }
+  function up() { if (cur == null) return r1.home(); selOf[cur] = sel; cur = null; sel = selOf.root || 0; editing = false; r1.vibrate(10); render(); }
   let items = [], sel = 0, editing = false;
   function render() {
-    items = entries();
+    const gs = groups(), g = cur == null ? null : gs[cur];
+    items = g ? [...g.items(), { icon: 'arrow-left', name: 'Indietro', run: up }]
+      : gs.map((x, i) => ({ icon: x.icon, name: x.name, desc: x.sum(), run: x.run || (() => enter(i)) }));
+    sel = Math.min(sel, items.length - 1);
+    $('crumb').textContent = g ? '< Settings >' : '';
+    $('ttl').textContent = g ? g.name : 'Settings';
+    $('crumb').onclick = up;
+    r1.captureBack(!!g || panelOpen());
     const list = $('list'); list.innerHTML = '';
+    list.style.top = $('hdr').offsetHeight + 'px';
     items.forEach((e, i) => {
       if (e.vol) return list.appendChild(volRow(e, i));
       const el = document.createElement('div');
@@ -77,12 +134,12 @@
       el.prepend(r1icon(e.icon));
       el.querySelector('.nm').textContent = e.name;
       el.querySelector('.ds').textContent = e.desc || '';
-      el.onclick = () => { sel = i; render(); r1.vibrate(15); e.run(); };
+      el.onclick = () => { sel = i; render(); if (e.name !== 'Indietro') r1.vibrate(15); e.run(); };
       list.appendChild(el);
     });
     const c = document.createElement('div'); c.id = 'credits';
     c.textContent = 'Icone: Pixel Icon Library by HackerNoon, CC BY 4.0 (pixeliconlibrary.com). Font: Press Start 2P e VT323, Google Fonts, SIL Open Font License 1.1.';
-    list.appendChild(c);
+    if (!g || g.credits) list.appendChild(c);
     list.children[sel]?.scrollIntoView({ block: 'nearest' });
   }
 
@@ -118,6 +175,153 @@
     render();
   }
 
+
+  // ── panels: a title, a head (text, bar) and rows chosen with wheel + side button or a tap; back / Chiudi close
+  let panel = null, psel = 0, prows = [];
+  const panelOpen = () => !!panel;
+  function openPanel(p, selIndex = 0) {
+    if (!p.path) p.path = [...where(), ...(panel && p.parent === panel ? [panel.title] : [])];
+    panel = p; psel = selIndex;
+    $('panel').style.display = 'flex'; r1.captureBack(true);
+    paintPanel();
+  }
+  // back from a panel: to the panel it came from (e.g. confirm → Memoria), otherwise to the list
+  function closePanel() {
+    if (panel && panel.onClose) panel.onClose();
+    const parent = panel && panel.parent;
+    panel = null;
+    if (parent) return openPanel(parent, parent.lastSel || 0);
+    $('panel').style.display = 'none'; r1.vibrate(10); render();
+  }
+  function paintPanel() {
+    if (!panel) return;
+    $('pcrumb').textContent = '< ' + panel.path.join(' > ') + ' >';
+    $('pcrumb').onclick = closePanel;
+    $('ptitle').textContent = panel.title;
+    $('phead').innerHTML = ''; panel.head($('phead'));
+    prows = [...panel.rows(), { icon: 'arrow-left', name: 'Indietro', run: closePanel }];
+    psel = Math.min(psel, prows.length - 1);
+    const box = $('prows'); box.innerHTML = '';
+    prows.forEach((r, i) => {
+      const el = document.createElement('div');
+      el.className = 'it' + (i === psel ? ' sel' : '') + (r.danger ? ' danger' : '') + (r.off ? ' off' : '');
+      el.innerHTML = '<div><div class="nm"></div><div class="ds"></div></div>';
+      el.prepend(r1icon(r.icon));
+      el.querySelector('.nm').textContent = r.name;
+      if (r.desc) el.querySelector('.ds').textContent = r.desc; else el.querySelector('.ds').remove();
+      el.onclick = () => { psel = i; choosePanel(); };
+      box.appendChild(el);
+    });
+    box.children[psel]?.scrollIntoView({ block: 'nearest' });
+  }
+  function choosePanel() {
+    const r = prows[psel]; if (!r || r.off || busy) return;
+    r1.vibrate(r.danger ? 40 : 15); r.run();
+  }
+  let busy = false;
+  const mb = b => b >= 1e9 ? (b / 1e9).toFixed(1).replace('.', ',') + ' GB' : Math.max(0, Math.round(b / 1e6)) + ' MB';
+  function pixelBar(parent, frac) {
+    const bar = document.createElement('div'); bar.className = 'bar';
+    for (let k = 0; k < 20; k++) { const s = document.createElement('div'); s.className = 'seg' + (k < Math.round(frac * 20) ? ' on' : ''); bar.appendChild(s); }
+    parent.appendChild(bar);
+  }
+  const line = (parent, text, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = text; parent.appendChild(d); };
+
+  // ── Memoria: free space, what takes it, empty the cache, old photos (deleted only after a confirm, Annulla first)
+  function memDesc() { const m = r1.freeSpace(); return m ? `${mb(m.free)} liberi su ${mb(m.total)}` : 'spazio libero'; }
+  const PERIODS = [[30, 'più vecchie di 1 mese'], [90, 'più vecchie di 3 mesi'], [180, 'più vecchie di 6 mesi'], [365, 'più vecchie di 1 anno']];
+  let period = 2, cacheMsg = '', delMsg = '';
+  let mem = null, oldCache = {};
+  const refreshMem = () => { mem = r1.storageInfo(); oldCache = {}; };
+  const oldOf = days => oldCache[days] || (oldCache[days] = r1.oldPhotos(days));
+  function openMemory() { cacheMsg = delMsg = ''; refreshMem(); openPanel(memoryPanel); }
+  const memoryPanel = {
+    title: 'Memoria',
+    head(h) {
+      const m = mem; if (!m) return line(h, 'non disponibile');
+      line(h, `${mb(m.free)} liberi su ${mb(m.total)}`);
+      pixelBar(h, 1 - m.free / m.total);
+      const other = m.total - m.free - m.photos.bytes - m.photos.gallery - m.cache;
+      line(h, `foto ${mb(m.photos.bytes + m.photos.gallery)} · cache ${mb(m.cache)} · app e sistema ${mb(other)}`, 'dim');
+      if (delMsg) line(h, delMsg);
+    },
+    rows() {
+      const m = mem || { photos: { count: 0, bytes: 0, gallery: 0 }, cache: 0 };
+      const [days, label] = PERIODS[period], old = oldOf(days);
+      return [
+        { icon: 'image', name: 'Foto', desc: `${m.photos.count} foto · ${mb(m.photos.bytes)}`, run: () => r1.open('rullino') },
+        { icon: 'refresh', name: 'Svuota cache', desc: cacheMsg || `${mb(m.cache)} · le foto e le impostazioni restano`, run: emptyCache },
+        { icon: 'archive', name: 'Foto ' + label, desc: `${old.count} foto · ${mb(old.bytes)} · tocca per cambiare`, run: () => { period = (period + 1) % PERIODS.length; paintPanel(); } },
+        { icon: 'trash', name: 'Elimina quelle foto', danger: old.count > 0, off: !old.count,
+          desc: old.count ? `${old.count} foto · libera ${mb(old.bytes + (m.photos.count ? m.photos.gallery * old.count / m.photos.count : 0))}` : 'nessuna foto da eliminare',
+          run: () => confirmDelete(days, label, old) },
+      ];
+    },
+  };
+  async function emptyCache() {
+    busy = true; cacheMsg = 'svuoto…'; paintPanel();
+    const r = await r1.clearCache();
+    busy = false; cacheMsg = `liberati ${mb(r.freed)} ✓`; r1.vibrate(40); refreshMem(); paintPanel();
+  }
+  function confirmDelete(days, label, old) {
+    memoryPanel.lastSel = 3;
+    openPanel({
+      parent: memoryPanel,
+      title: `Eliminare ${old.count} foto?`,
+      head(h) { line(h, `Le foto ${label} (${mb(old.bytes)}), dal Rullino e dalla Galleria.`); line(h, 'Non si possono recuperare.', 'dim'); },
+      rows: () => [
+        { icon: 'arrow-left', name: 'Annulla', run: closePanel },
+        { icon: 'trash', name: `Elimina ${old.count} foto`, danger: true, run: () => {
+          const r = r1.deleteOldPhotos(days); r1.vibrate(60); refreshMem();
+          delMsg = `eliminate ${r.count} foto, liberati ${mb(r.bytes)} ✓`; closePanel();
+        } },
+      ],
+    }, 0);   // Annulla preselected
+  }
+
+  // ── Aggiorna via Wi-Fi: wireless debugging for 15 minutes on the home network, then off by itself
+  const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  function wifiUpdDesc() {
+    const w = r1.wifiUpdateStatus(); if (!w) return 'non disponibile';
+    if (w.on) return `acceso · si spegne tra ${mmss(w.left)}`;
+    if (!w.home) return 'spento · scegli la rete di casa';
+    return w.atHome ? 'spento · 15 minuti per installare dal Mac senza cavo' : `solo sulla rete di casa (${w.home})`;
+  }
+  let tick = null;
+  function openWifiUpdate() {
+    openPanel(wifiPanel);
+    clearInterval(tick); tick = setInterval(() => { if (panel === wifiPanel) paintPanel(); else clearInterval(tick); }, 1000);
+  }
+  const wifiPanel = {
+    title: 'Aggiorna via Wi-Fi',
+    onClose() { clearInterval(tick); },
+    head(h) {
+      const w = r1.wifiUpdateStatus(); if (!w) return line(h, 'non disponibile');
+      if (w.on) {
+        line(h, 'Dal Mac: ./wifi-update.sh (trova l\'R1 da solo)');
+        const b = document.createElement('div'); b.className = 'big'; b.textContent = w.port ? `${w.ip}:${w.port}` : w.ip; h.appendChild(b);
+        line(h, `si spegne da solo tra ${mmss(w.left)}`, 'dim');
+      } else {
+        line(h, 'Accende il debug wireless per 15 minuti, solo sulla rete di casa: il Mac installa gli aggiornamenti senza cavo.');
+        line(h, w.ssid ? `Rete ora: ${w.ssid}` : 'Wi-Fi non connesso', 'dim');
+      }
+    },
+    rows() {
+      const w = r1.wifiUpdateStatus(); if (!w) return [];
+      if (w.on) return [{ icon: 'close', name: 'Spegni ora', danger: true, run: () => { r1.wifiUpdateStop(); paintPanel(); } }];
+      const rows = [];
+      if (w.atHome) rows.push({ icon: 'download', name: 'Accendi per 15 minuti', run: startWifiUpdate });
+      else if (w.ssid) rows.push({ icon: 'home', name: `«${w.ssid}» è la rete di casa`, desc: w.home ? `ora è «${w.home}»` : 'da qui potrai accenderlo',
+        run: () => { r1.wifiUpdateSetHome(); paintPanel(); } });
+      else rows.push({ icon: 'wifi', name: 'Collegati al Wi-Fi', off: true });
+      return rows;
+    },
+  };
+  function startWifiUpdate() {
+    const err = r1.wifiUpdateStart();
+    if (err) { r1.vibrate(80); alert(err); } else r1.vibrate(40);
+    paintPanel();
+  }
   async function setCity() {
     const name = prompt('Città per il meteo (vuoto = posizione automatica del dispositivo):', localStorage.wxMode === 'city' ? city() : '');
     if (name === null) return;
@@ -134,30 +338,27 @@
   }
 
   function showInfo() {
-    const i = JSON.parse(r1.native ? R1Native.info() : '{}'), b = r1.battery();
-    const rows = [
-      ['Batteria', b.level >= 0 ? `${b.level}%${b.charging ? ' · in carica' : ''}` : '—'],
-      ['Wi-Fi', i.ssid && !/unknown/i.test(i.ssid) ? i.ssid : (r1.online() ? 'connesso' : 'non connesso')],
-      ['Indirizzo IP', i.ip || '—'],
-      ['Aggiornamenti via Wi-Fi', i.wifiDebug ? 'attivi' : 'spenti'],
-      ['Android', i.android || '—'],
-      ['Sistema', i.rom || '—'],
-      ['Launcher', i.version || '—'],
-    ];
-    $('rows').innerHTML = '';
-    rows.forEach(([k, v]) => {
-      const r = document.createElement('div'); r.className = 'row';
-      r.innerHTML = '<span></span><span></span>';
-      r.firstChild.textContent = k; r.lastChild.textContent = v;
-      $('rows').appendChild(r);
-    });
-    $('info').style.display = 'block';
+    openPanel({ title: 'Info', rows: () => [], head(h) {
+      const i = JSON.parse(r1.native ? R1Native.info() : '{}'), b = r1.battery();
+      [
+        ['Batteria', b.level >= 0 ? `${b.level}%${b.charging ? ' · in carica' : ''}` : '—'],
+        ['Wi-Fi', i.ssid && !/unknown/i.test(i.ssid) ? i.ssid : (r1.online() ? 'connesso' : 'non connesso')],
+        ['Indirizzo IP', i.ip || '—'],
+        ['Aggiornamenti via Wi-Fi', i.wifiDebug ? 'attivi' : 'spenti'],
+        ['Android', i.android || '—'],
+        ['Sistema', i.rom || '—'],
+        ['Launcher', i.version || '—'],
+      ].forEach(([k, v]) => {
+        const r = document.createElement('div'); r.className = 'row';
+        r.innerHTML = '<span></span><span></span>';
+        r.firstChild.textContent = k; r.lastChild.textContent = v;
+        h.appendChild(r);
+      });
+    } });
   }
-  const infoOpen = () => $('info').style.display === 'block';
-  $('infoClose').onclick = () => $('info').style.display = 'none';
 
   r1.on('wheel', e => {
-    if (infoOpen()) return;
+    if (panelOpen()) { const n = Math.max(0, Math.min(prows.length - 1, psel + (e.dir === 'down' ? 1 : -1))); if (n !== psel) { psel = n; r1.vibrate(8); paintPanel(); } return; }
     const it = items[sel];
     if (editing && it && it.vol) return setVol(it.vol, r1.volume(it.vol).level + (e.dir === 'up' ? 1 : -1));
     sel = Math.max(0, Math.min(items.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
@@ -166,17 +367,19 @@
   });
   // side button: start/stop changing the volume, or open the selected entry
   r1.on('button', e => {
-    if (e.type !== 'press' || infoOpen()) return;
+    if (e.type === 'press' && panelOpen()) return choosePanel();
+    if (e.type !== 'press') return;
     const it = items[sel]; if (!it) return;
     r1.vibrate(15);
     if (it.vol) { editing = !editing; render(); } else it.run();
   });
   r1.on('back', () => {
-    if (infoOpen()) $('info').style.display = 'none';
+    if (panelOpen()) closePanel();
     else if (editing) { editing = false; render(); }
-    else r1.home();
+    else up();
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { r1.captureButton(true); render(); if (panel === memoryPanel) refreshMem(); paintPanel(); } });
+  r1.captureButton(true);   // side button: enter a group / choose (not the Camera) while Settings is open
   render();
 </script>
 </body>

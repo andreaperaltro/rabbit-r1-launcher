@@ -101,6 +101,21 @@
       return new Promise(res => { const id = 's' + (++saveSeq); saving[id] = res; N.savePhotoAsync(folder, name, base64, description || '', id); });
     },
     sharePhoto(folder, name) { N && N.sharePhoto(folder, name); },
+    // Memoria
+    freeSpace() { return N && N.freeSpace ? JSON.parse(N.freeSpace()) : null; },
+    storageInfo() { return N && N.storageInfo ? JSON.parse(N.storageInfo()) : null; },
+    clearCache() { return new Promise(res => { if (!N || !N.clearCache) return res({ freed: 0 }); const off = r1.on('storage', e => { off(); res(e); }); N.clearCache(); }); },
+    oldPhotos(days) { return N && N.oldPhotos ? JSON.parse(N.oldPhotos(days)) : { count: 0, bytes: 0 }; },
+    deleteOldPhotos(days) { return N && N.deleteOldPhotos ? JSON.parse(N.deleteOldPhotos(days)) : { count: 0, bytes: 0 }; },
+    // Aggiorna via Wi-Fi (15 minutes, home network only)
+    wifiUpdateStatus() { return N && N.wifiUpdateStatus ? JSON.parse(N.wifiUpdateStatus()) : null; },
+    wifiUpdateSetHome() { return !!(N && N.wifiUpdateSetHome && N.wifiUpdateSetHome()); },
+    wifiUpdateStart() { return N && N.wifiUpdateStart ? N.wifiUpdateStart() : 'non disponibile'; },
+    wifiUpdateStop() { N && N.wifiUpdateStop && N.wifiUpdateStop(); },
+    captureBack(on) { N && N.captureBack && N.captureBack(!!on); },
+    captureButton(on) { N && N.captureButton && N.captureButton(!!on); },
+    shareTargets() { return N && N.shareTargets ? JSON.parse(N.shareTargets()) : []; },
+    sharePhotoTo(folder, name, pkg, cls) { N && N.sharePhotoTo(folder, name, pkg, cls); },
     // Wi-Fi download page for other devices: { url, qr } or { error }
     startPhotoServer(folder) { return N ? JSON.parse(N.startPhotoServer(folder)) : { error: 'solo sull\'R1' }; },
     stopPhotoServer() { N && N.stopPhotoServer(); },

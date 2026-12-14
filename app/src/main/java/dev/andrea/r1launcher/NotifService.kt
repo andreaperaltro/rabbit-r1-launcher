@@ -15,7 +15,8 @@ class NotifService : NotificationListenerService() {
     companion object {
         /** System "noise" (installs, Google sync, downloads...) not shown on the R1. */
         val IGNORED = setOf("android", "com.android.vending", "com.google.android.gms",
-            "com.google.android.gsf", "com.android.providers.downloads", "com.android.shell")
+            "com.google.android.gsf", "com.android.providers.downloads", "com.android.shell",
+            "com.google.android.apps.wellbeing")
     }
 
     override fun onListenerConnected() {

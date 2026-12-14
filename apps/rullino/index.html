@@ -38,6 +38,19 @@
   #bar2 { gap: 10px; }
   #bar2 button { flex: 1; }
   #wifi.on { border-color: var(--accent); color: var(--accent); }
+  /* Share menu: the launcher's own, like Settings (wheel = move, side button / tap = choose, back = close) */
+  #sheet { position: absolute; inset: 0; background: #000; display: none; flex-direction: column; padding: 30px 30px 20px; }
+  #sheet h2 { margin: 0 0 16px; font-family: var(--title); font-size: 21px; color: var(--accent); }
+  #opts { flex: 1; overflow-y: auto; scrollbar-width: none; }
+  #opts::-webkit-scrollbar { display: none; }
+  .op { display: flex; align-items: center; gap: 16px; padding: 8px 16px; margin: 0 0 10px; border-radius: 10px; border: 2px solid #fff; }
+  .op.sel { background: #fff; color: #000; }
+  .op .px { --px-size: 32px; flex: none; }
+  .op img { width: 32px; height: 32px; flex: none; image-rendering: pixelated; }
+  .op .nm { font-size: 32px; line-height: 1; }
+  .op .ds { font-size: 22px; color: var(--dim); line-height: 1; margin-top: 2px; }
+  .op.sel .ds { color: #444; }
+  .op.err .ds { color: #ff4d4d; }
 </style>
 </head>
 <body>
@@ -56,6 +69,7 @@
   Il link è sempre lo stesso e resta attivo anche a schermo spento, finché non tocchi «spegni».</p>
   <div id="bar2"><button id="netoff" class="r1-btn danger">spegni</button><button id="netclose" class="r1-btn primary">ok</button></div>
 </div>
+<div id="sheet"><h2>Condividi</h2><div id="opts"></div></div>
 <script>
   const FOLDER = 'Rullino';
   const $ = id => document.getElementById(id);
@@ -71,6 +85,8 @@
   };
   const src = n => `/photos/${FOLDER}/${n}`;
   const isFull = () => $('full').style.display === 'block';
+  // back closes what is open here (menu, Wi-Fi page, full view) instead of going home
+  const syncBack = () => r1.captureBack($('sheet').style.display === 'flex' || $('net').style.display === 'flex' || isFull());
 
   function load() {
     photos = r1.photos(FOLDER).sort((a, b) => timeOf(b) - timeOf(a));
@@ -98,7 +114,7 @@
     document.querySelector(`.grid img[data-i="${sel}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
-  function openFull() { $('full').style.display = 'block'; showFull(); }
+  function openFull() { $('full').style.display = 'block'; syncBack(); showFull(); }
   function showFull() {
     const n = photos[sel]; if (!n) return closeFull();
     $('img').src = src(n);
@@ -107,7 +123,7 @@
     $('pos').textContent = `${sel + 1}/${photos.length}`;
     resetDel();
   }
-  function closeFull() { $('full').style.display = 'none'; resetDel(); mark(); }
+  function closeFull() { $('full').style.display = 'none'; syncBack(); resetDel(); mark(); }
   function go(step) {
     const next = Math.max(0, Math.min(photos.length - 1, sel + step));
     if (next === sel) { r1.vibrate(8); return; }
@@ -126,18 +142,59 @@
     photos.length ? showFull() : closeFull();
   };
   $('close').onclick = closeFull;
-  $('share').onclick = () => { r1.vibrate(15); r1.sharePhoto(FOLDER, photos[sel]); };
+  // ── Share menu. Extra entries (optional modules) push { icon, name, desc, run(row) } into shareExtras.
+  const shareExtras = [];
+  let opts = [], osel = 0;
+  const sheetOpen = () => $('sheet').style.display === 'flex';
+  function openShare() {
+    const name = photos[sel]; if (!name) return;
+    const apps = r1.shareTargets().map(a => ({ img: a.icon, name: a.label, run: () => { closeShare(); r1.sharePhotoTo(FOLDER, name, a.pkg, a.cls); } }));
+    opts = [...shareExtras.filter(x => !x.available || x.available()),
+      { icon: 'wifi', name: 'Wi-Fi / iPhone', desc: 'scarica dal telefono o dal Mac', run: () => { closeShare(); $('wifi').onclick(); } },
+      ...apps,
+      { icon: 'grid', name: 'Altro…', desc: 'condivisione di Android', run: () => { closeShare(); r1.sharePhoto(FOLDER, name); } },
+      { icon: 'close', name: 'Chiudi', run: closeShare }];
+    osel = 0; $('opts').innerHTML = '';
+    opts.forEach((o, i) => {
+      const el = document.createElement('div'); el.className = 'op';
+      el.innerHTML = (o.img ? '<img alt="">' : `<i class="px" style="--px:url(/assets/ui/icons/${o.icon}.svg)"></i>`) + '<div><div class="nm"></div><div class="ds"></div></div>';
+      if (o.img) el.querySelector('img').src = o.img;
+      el.querySelector('.nm').textContent = o.name; el.querySelector('.ds').textContent = o.desc || '';
+      if (!o.desc) el.querySelector('.ds').remove();
+      el.onclick = () => { osel = i; paintShare(); choose(); };
+      o.el = el; $('opts').appendChild(el);
+    });
+    $('sheet').style.display = 'flex'; r1.captureButton(true); syncBack(); paintShare();
+  }
+  // swipe down on the menu (from its top, or when the list is not scrolled) closes it
+  let sy = null;
+  $('sheet').addEventListener('touchstart', e => { sy = $('opts').scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  $('sheet').addEventListener('touchend', e => { if (sy != null && e.changedTouches[0].clientY - sy > 120) closeShare(); sy = null; });
+  // a tap on the empty space (not on a row) closes it too
+  $('sheet').addEventListener('click', e => { if (e.target === $('sheet') || e.target === $('opts')) closeShare(); });
+  function paintShare() {
+    opts.forEach((o, i) => o.el.classList.toggle('sel', i === osel));
+    opts[osel]?.el.scrollIntoView({ block: 'nearest' });
+  }
+  function closeShare() { $('sheet').style.display = 'none'; r1.captureButton(false); syncBack(); }
+  function choose() { const o = opts[osel]; if (o && !o.busy) { r1.vibrate(15); o.run(o); } }
+  // a row's own status line (for entries that work inside the menu)
+  const rowStatus = (o, text, err) => {
+    let d = o.el.querySelector('.ds'); if (!d) { d = document.createElement('div'); d.className = 'ds'; o.el.querySelector('.nm').after(d); }
+    d.textContent = text; o.el.classList.toggle('err', !!err);
+  };
+  $('share').onclick = () => { r1.vibrate(15); openShare(); };
 
   // Wi-Fi download page (QR code)
   $('wifi').onclick = () => {
     const r = r1.startPhotoServer(FOLDER);
-    $('net').style.display = 'flex';
+    $('net').style.display = 'flex'; syncBack();
     if (r.error) { $('qr').style.display = 'none'; $('url').textContent = r.error; $('netoff').style.display = 'none'; paintWifi(); return; }
     $('qr').style.display = 'block'; $('qr').src = r.qr; $('url').textContent = r.url.replace(/^http:\/\//, '');
     $('netoff').style.display = ''; paintWifi();
   };
   const paintWifi = () => $('wifi').classList.toggle('on', !!r1.photoServerState().active);
-  const closeNet = () => { $('net').style.display = 'none'; paintWifi(); };
+  const closeNet = () => { $('net').style.display = 'none'; syncBack(); paintWifi(); };
   $('netclose').onclick = closeNet;
   $('netoff').onclick = () => { r1.vibrate(30); r1.stopPhotoServer(); closeNet(); };
 
@@ -150,8 +207,12 @@
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
   });
 
-  r1.on('wheel', e => go(e.dir === 'down' ? 1 : -1));
-  r1.on('back', () => { if ($('net').style.display === 'flex') closeNet(); else if (isFull()) closeFull(); else r1.home(); });
+  r1.on('wheel', e => {
+    if (sheetOpen()) { const n = Math.max(0, Math.min(opts.length - 1, osel + (e.dir === 'down' ? 1 : -1))); if (n !== osel) { osel = n; r1.vibrate(8); paintShare(); } return; }
+    go(e.dir === 'down' ? 1 : -1);
+  });
+  r1.on('button', e => { if (e.type === 'press' && sheetOpen()) choose(); });
+  r1.on('back', () => { if (sheetOpen()) closeShare(); else if ($('net').style.display === 'flex') closeNet(); else if (isFull()) closeFull(); else r1.home(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); paintWifi(); } });
   load(); paintWifi();
 </script>

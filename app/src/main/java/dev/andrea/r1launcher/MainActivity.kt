@@ -45,6 +45,12 @@ class MainActivity : Activity(), SensorEventListener {
         const val CAMERA_URL = "$ORIGIN/apps/camera/index.html"
         /** apps that use a single press themselves; elsewhere a press opens the Camera */
         val BUTTON_APPS = listOf("camera", "gemini", "hello")
+        /** The launcher's photo folders inside Pictures (Memoria counts and cleans only these). */
+        val PHOTO_FOLDERS = listOf("Rullino")
+        /** set by a page while it needs the side button (e.g. to confirm in a menu); reset on every page */
+        @Volatile var pageWantsButton = false
+        /** set by a page while back should close something of its own (a menu, a full view) instead of going home */
+        @Volatile var pageWantsBack = false
         private const val TAG = "R1Launcher"
         private const val LEFT_EDGE_PX = 30f   // left strip where the "back" swipe starts
         private const val EDGE_PX = 36f   // bottom strip (screen px) where the dock swipe starts
@@ -54,6 +60,9 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var banner: android.widget.LinearLayout
     private lateinit var dock: android.widget.FrameLayout
     private var edgeStartY = -1f
+    private var pageSwipeX = -1f
+    private var pageSwipeY = 0f
+    private var pageSwiping = false
     private var edgeSwiping = false
     /** Banner leaves upwards, the way it came. */
     private val hideBanner = Runnable {
@@ -82,8 +91,12 @@ class MainActivity : Activity(), SensorEventListener {
         // The screen turns off by itself after the system timeout (Settings → screen_off_timeout).
 
         appsDir = File(filesDir, "apps").apply { mkdirs() }
-        photosDir = File(filesDir, "photos").apply { mkdirs() }
+        // Photos live in ONE place: the public Pictures/<folder> (Galleria, share sheet, Mac via USB).
+        // Before, each photo was also kept in the app's own files/photos: moveOldPhotos() merges that copy.
+        photosDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES).apply { mkdirs() }
+        Thread { moveOldPhotos() }.start()
         PhotoShare.restore(this, photosDir)
+        WifiDebug.check(this)
         installBundledApps()
 
         WebView.setWebContentsDebuggingEnabled(true)
@@ -129,7 +142,7 @@ class MainActivity : Activity(), SensorEventListener {
                 loader.shouldInterceptRequest(request.url)
             override fun onPageCommitVisible(view: WebView, url: String) { revealBack() }
             // a new page: the GPS and the compass are on only while the page that asked for them is open
-            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { Locator.stop(); stopHeading() }
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { Locator.stop(); stopHeading(); pageWantsButton = false; pageWantsBack = false }
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -170,6 +183,7 @@ class MainActivity : Activity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        WifiDebug.check(this)
         goImmersive()
         enterKiosk()
         KeyBus.launcherInForeground = true
@@ -226,6 +240,42 @@ class MainActivity : Activity(), SensorEventListener {
             emit(if (i.action == Intent.ACTION_SCREEN_OFF) "pause" else "resume", JSONObject())
             if (i.action == Intent.ACTION_SCREEN_ON) { GmailWatcher.checkSoon(); pruneNotifs() }   // drop mails read elsewhere, expired cards
         }
+    }
+
+    /**
+     * Older versions kept every photo twice: files/photos/<folder> (the app) and Pictures/<folder>.
+     * Now only Pictures. For each old app copy: identical file already in Pictures (same SHA-256) →
+     * the app copy is deleted; missing in Pictures → copied there (same date), checked, then deleted;
+     * different file with the same name → left where it is, untouched.
+     */
+    private fun moveOldPhotos() {
+        val old = File(filesDir, "photos"); if (!old.isDirectory) return
+        fun sha(f: File) = java.security.MessageDigest.getInstance("SHA-256").let { md ->
+            f.inputStream().use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+            md.digest().joinToString("") { "%02x".format(it) } }
+        var dup = 0; var moved = 0; var kept = 0; var freed = 0L
+        old.listFiles()?.filter { it.isDirectory }?.forEach { dir ->
+            val dest = File(photosDir, dir.name).apply { mkdirs() }
+            dir.listFiles { f -> f.isFile }?.forEach { f ->
+                runCatching {
+                    val t = File(dest, f.name)
+                    when {
+                        t.exists() && t.length() == f.length() && sha(t) == sha(f) -> { val n = f.length(); if (f.delete()) { dup++; freed += n } else kept++ }
+                        !t.exists() -> {
+                            f.copyTo(t); t.setLastModified(f.lastModified())
+                            if (sha(t) == sha(f)) { f.delete(); moved++
+                                android.media.MediaScannerConnection.scanFile(this, arrayOf(t.path), arrayOf("image/jpeg"), null) } else kept++
+                        }
+                        else -> kept++
+                    }
+                }.onFailure { kept++; Log.w("R1", "moveOldPhotos ${f.name}", it) }
+            }
+            if (dir.listFiles().isNullOrEmpty()) dir.delete()
+        }
+        if (old.listFiles().isNullOrEmpty()) old.delete()
+        if (dup + moved + kept > 0) Log.i("R1", "photos: $dup duplicates removed (${freed / 1_000_000} MB), $moved moved to Pictures, $kept left")
+        // thumbnails of the Wi-Fi page were keyed by the old folder: rebuilt on demand
+        if (dup + moved > 0) File(cacheDir, "thumbs").deleteRecursively()
     }
 
     override fun onDestroy() {
@@ -659,6 +709,23 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        // a page that closes its own menu / full view on back: a swipe from the left edge is a plain back for it
+        if (pageWantsBack && dock.visibility != View.VISIBLE && !backAnimating) {
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { pageSwipeX = if (ev.x < LEFT_EDGE_PX) ev.x else -1f; pageSwipeY = ev.y; pageSwiping = false }
+                android.view.MotionEvent.ACTION_MOVE -> if (pageSwipeX >= 0 && !pageSwiping) {
+                    val dx = ev.x - pageSwipeX
+                    if (dx > 60 && dx > Math.abs(ev.y - pageSwipeY)) {
+                        pageSwiping = true
+                        val cancel = android.view.MotionEvent.obtain(ev).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel); cancel.recycle()
+                        r1Vibrate(10); emit("back", JSONObject())
+                    }
+                }
+            }
+            if (pageSwiping) { if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) { pageSwiping = false; pageSwipeX = -1f }; return true }
+            if (pageSwipeX >= 0) return super.dispatchTouchEvent(ev)
+        }
         // swipe from the left edge: the page follows the finger and slides out to the right
         if (dock.visibility != View.VISIBLE && !backAnimating) {
             when (ev.actionMasked) {
@@ -750,7 +817,7 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     private fun requestRuntimePermissions() {
-        val wanted = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION)
+        val wanted = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.READ_MEDIA_IMAGES)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1)
     }
@@ -791,7 +858,7 @@ class MainActivity : Activity(), SensorEventListener {
             KeyEvent.KEYCODE_BACK -> {
                 if (event.action == KeyEvent.ACTION_UP) {
                     if (dock.visibility == View.VISIBLE) hideDock()
-                    else if (!canGoBackInApp()) emit("back", JSONObject())
+                    else if (!canGoBackInApp() || pageWantsBack) emit("back", JSONObject())
                     else startBackKey()
                 }
                 return true
@@ -815,7 +882,7 @@ class MainActivity : Activity(), SensorEventListener {
             val go = dockActions.getOrNull(dockSel); hideDock(); go?.invoke(); return
         }
         // single press: anywhere but the Camera it opens the Camera; in the Camera it shoots
-        if (type == "press" && BUTTON_APPS.none { web.url?.contains("/apps/$it/") == true }) { r1Vibrate(20); go(CAMERA_URL); return }
+        if (type == "press" && !pageWantsButton && BUTTON_APPS.none { web.url?.contains("/apps/$it/") == true }) { r1Vibrate(20); go(CAMERA_URL); return }
         emit("button", JSONObject().put("type", type))
     }
 
@@ -988,14 +1055,8 @@ class MainActivity : Activity(), SensorEventListener {
                         saveAttributes()
                     }
                 }
-                val bytes = file.readBytes()
-                val values = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, safeName)
-                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$safeFolder")
-                }
-                contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?.let { uri -> contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+                // the file is already in Pictures/<folder>: let the gallery read its final EXIF
+                android.media.MediaScannerConnection.scanFile(this@MainActivity, arrayOf(file.path), arrayOf("image/jpeg"), null)
                 "$safeFolder/$safeName"
             } catch (e: Exception) { "" }
         }
@@ -1010,11 +1071,44 @@ class MainActivity : Activity(), SensorEventListener {
         }
 
         /** Opens the Android share sheet for a photo (Gmail, Quick Share, ChatGPT...). */
+        /** Apps that accept a photo, for the launcher's own Share menu: [{pkg, cls, label, icon (data URL)}]. */
+        @JavascriptInterface fun shareTargets(): String {
+            val pm = packageManager
+            val send = Intent(Intent.ACTION_SEND).setType("image/jpeg")
+            val arr = org.json.JSONArray()
+            pm.queryIntentActivities(send, 0).filter { it.activityInfo.packageName != packageName }
+                .map { it to it.loadLabel(pm).toString() }.sortedBy { it.second.lowercase() }
+                .forEach { (ri, label) ->
+                    val icon = runCatching {
+                        val d = ri.loadIcon(pm)
+                        val b = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
+                        d.setBounds(0, 0, 32, 32); d.draw(android.graphics.Canvas(b))
+                        val out = java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                        "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                    }.getOrDefault("")
+                    arr.put(JSONObject().put("pkg", ri.activityInfo.packageName).put("cls", ri.activityInfo.name)
+                        .put("label", label).put("icon", icon))
+                }
+            return arr.toString()
+        }
+        /** Sends the photo straight to one app (from shareTargets), without Android's share sheet. */
+        @JavascriptInterface fun sharePhotoTo(folder: String, name: String, pkg: String, cls: String) {
+            val f = File(File(photosDir, folder.replace(Regex("[^A-Za-z0-9_-]"), "")), name.replace(Regex("[^A-Za-z0-9_.-]"), ""))
+            if (!f.isFile) return
+            val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "dev.andrea.r1launcher.files", f)
+            val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+                .apply { clipData = android.content.ClipData.newRawUri("", uri) }   // so the share sheet may show the preview
+                .setClassName(pkg, cls).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            main.post { runCatching { startActivity(send) } }
+        }
+        @JavascriptInterface fun captureButton(on: Boolean) { pageWantsButton = on }
+        @JavascriptInterface fun captureBack(on: Boolean) { pageWantsBack = on }
         @JavascriptInterface fun sharePhoto(folder: String, name: String) {
             val f = File(File(photosDir, folder.replace(Regex("[^A-Za-z0-9_-]"), "")), name.replace(Regex("[^A-Za-z0-9_.-]"), ""))
             if (!f.isFile) return
             val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "dev.andrea.r1launcher.files", f)
             val send = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+                .apply { clipData = android.content.ClipData.newRawUri("", uri) }   // so the share sheet may show the preview
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             main.post { startActivity(Intent.createChooser(send, "Condividi foto")) }
         }
@@ -1038,14 +1132,75 @@ class MainActivity : Activity(), SensorEventListener {
             val safeFolder = folder.replace(Regex("[^A-Za-z0-9_-]"), "")
             val safeName = name.replace(Regex("[^A-Za-z0-9_.-]"), "")
             if (safeFolder.isEmpty() || !safeName.endsWith(".jpg")) return false
-            val ok = File(File(photosDir, safeFolder), safeName).delete()
-            runCatching {
+            val f = File(File(photosDir, safeFolder), safeName)
+            val ok = f.delete()        // in Pictures: this removes it from the gallery too
+            if (!ok && f.exists()) runCatching {
                 contentResolver.delete(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                     "${android.provider.MediaStore.Images.Media.DISPLAY_NAME}=? AND ${android.provider.MediaStore.Images.Media.RELATIVE_PATH}=?",
                     arrayOf(safeName, "Pictures/$safeFolder/"))
             }
             return ok
         }
+        // ── Memoria (Settings): free space, what takes it, and freeing some
+        private fun sizeOf(f: File): Long = if (f.isDirectory) (f.listFiles()?.sumOf { sizeOf(it) } ?: 0L) else f.length()
+        private fun cacheDirs(): List<File> = listOf(cacheDir, codeCacheDir) + listOf("Cache", "Code Cache", "GPUCache", "Service Worker/CacheStorage", "Service Worker/ScriptCache")
+            .map { File(dataDir, "app_webview/Default/$it") }
+        private fun allPhotos(): List<File> = PHOTO_FOLDERS.map { File(photosDir, it) }.filter { it.isDirectory }
+            ?.flatMap { d -> d.listFiles { f -> f.name.endsWith(".jpg") }?.toList() ?: emptyList() } ?: emptyList()
+        /** {total, free} in bytes: cheap, for the Settings row. */
+        @JavascriptInterface fun freeSpace(): String { val st = android.os.StatFs(filesDir.absolutePath)
+            return JSONObject().put("total", st.totalBytes).put("free", st.availableBytes).toString() }
+        /** {total, free, photos: {count, bytes, gallery}, cache, launcher} in bytes. */
+        @JavascriptInterface fun storageInfo(): String {
+            val st = android.os.StatFs(filesDir.absolutePath)
+            val photos = allPhotos()
+            // the gallery copy of each photo (Pictures/<folder>), which Android's Photos app shows
+            val gallery = 0L      // photos are kept once (Pictures), no second copy any more
+            val cache = cacheDirs().sumOf { sizeOf(it) }
+            return JSONObject().put("total", st.totalBytes).put("free", st.availableBytes)
+                .put("photos", JSONObject().put("count", photos.size).put("bytes", photos.sumOf { it.length() }).put("gallery", gallery))
+                .put("cache", cache)
+                .put("launcher", sizeOf(dataDir) - cache)
+                .toString()
+        }
+        /** Empties the launcher's caches (WebView, thumbnails, temp files): saved settings and photos stay. Emits "storage" {freed}. */
+        @JavascriptInterface fun clearCache() {
+            val before = cacheDirs().sumOf { sizeOf(it) }
+            main.post {
+                web.clearCache(true)
+                Thread {
+                    listOf(cacheDir, codeCacheDir).forEach { d -> d.listFiles()?.forEach { it.deleteRecursively() } }
+                    Thread.sleep(400)
+                    val freed = (before - cacheDirs().sumOf { sizeOf(it) }).coerceAtLeast(0)
+                    emit("storage", JSONObject().put("freed", freed))
+                }.start()
+            }
+        }
+        /** Photos (all folders) taken more than `days` days ago: {count, bytes}. */
+        @JavascriptInterface fun oldPhotos(days: Int): String {
+            val cut = System.currentTimeMillis() - days * 86_400_000L
+            val old = allPhotos().filter { it.lastModified() < cut }
+            return JSONObject().put("count", old.size).put("bytes", old.sumOf { it.length() }).toString()
+        }
+        /** Deletes them (app and gallery copy). Only after the confirm menu in Settings. Returns {count, bytes}. */
+        @JavascriptInterface fun deleteOldPhotos(days: Int): String {
+            if (days < 7) return JSONObject().put("count", 0).put("bytes", 0).toString()
+            val cut = System.currentTimeMillis() - days * 86_400_000L
+            var n = 0; var b = 0L
+            allPhotos().filter { it.lastModified() < cut }.forEach { f ->
+                val len = f.length()
+                if (deletePhoto(f.parentFile!!.name, f.name)) { n++; b += len }
+            }
+            Thread { cacheDir.resolve("thumbs").deleteRecursively() }.start()
+            return JSONObject().put("count", n).put("bytes", b).toString()
+        }
+
+        // ── Aggiorna via Wi-Fi (see WifiDebug)
+        @JavascriptInterface fun wifiUpdateStatus(): String { WifiDebug.check(this@MainActivity); return WifiDebug.status(this@MainActivity).toString() }
+        @JavascriptInterface fun wifiUpdateSetHome(): Boolean = WifiDebug.setHome(this@MainActivity)
+        @JavascriptInterface fun wifiUpdateStart(): String = WifiDebug.start(this@MainActivity) ?: ""
+        @JavascriptInterface fun wifiUpdateStop() = WifiDebug.stop(this@MainActivity, "Spegni ora")
+
         /** Photos of a folder, newest first. */
         @JavascriptInterface fun listPhotos(folder: String): String {
             val dir = File(photosDir, folder.replace(Regex("[^A-Za-z0-9_-]"), ""))

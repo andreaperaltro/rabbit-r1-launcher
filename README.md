@@ -11,6 +11,10 @@ the R1's scroll wheel, side button and rotating camera, with a UI designed in Fi
 |---|---|---|---|---|---|
 | ![](docs/screens/home.png) | ![](docs/screens/notifications.png) | ![](docs/screens/menu.png) | ![](docs/screens/power-menu.png) | ![](docs/screens/settings.png) | ![](docs/screens/bussola.png) |
 
+| Settings: a group | Settings: Memoria |
+|---|---|
+| ![](docs/screens/settings-group.png) | ![](docs/screens/settings-memoria.png) |
+
 Camera, all 21 looks (order of the wheel; full table in [Camera looks](#camera-looks)):
 
 | Calda 400 | Diapositiva | Bianco e nero | Scaduta | Istantanea | Cinema notte | Estate 90 |
@@ -53,7 +57,10 @@ Screenshots use the built-in demo data, not real notifications.
   two controls per look (horizontal and vertical swipe: grain, contrast, warmth, pixel size, threshold…),
   a random light leak for every shot on the expired-film looks, optional orange date stamp, instant shutter on the side button, quick consecutive shots
   (JPEG encoding runs in a worker). Photos carry the GPS position in their EXIF (see [Location](#location)).
-- **Rullino** (camera roll): grid by day, full view, share, delete.
+- **Rullino** (camera roll): grid by day, full view, share, delete. Photos are kept once, in
+  `Pictures/Rullino`, so Android's gallery sees them too. **Condividi** opens the launcher's own menu
+  (wheel + side button or touch, back to close): Wi-Fi / iPhone, the apps that accept a photo with their
+  icon, and Android's share sheet as a fallback.
 - **Wi-Fi share to iPhone/Mac**: a QR code opens a web gallery served by the R1 on the local network
   (random token in the URL, LAN only, keeps running with the screen off, stops after 30 min idle).
   Fullscreen viewer with swipe, download, multi-select, ZIP, and **save straight to Photos** through
@@ -76,7 +83,10 @@ Screenshots use the built-in demo data, not real notifications.
 - **Native bottom menu** (swipe up from the bottom edge) and a **custom power menu**
   (power off / restart / sleep).
 - **Back gesture**: swipe from the left edge.
-- **Settings**: volume (music / notifications), screen brightness, Gmail account, Gemini key, weather city, Wi-Fi, controls test.
+- **Settings**, in groups with the path on top (back goes up one level): Schermo e suoni (brightness,
+  volume), Rete (Wi-Fi, Aggiorna via Wi-Fi), Posizione e meteo, Account e servizi (Gmail, Gemini),
+  **Memoria** (free space, what takes it, empty the cache, delete photos older than 1–12 months after a
+  confirm with Annulla preselected), Sistema (info, controls test, dev).
 - **Screen and battery**: screen off after 3 min idle on battery; always on at 100% while plugged in.
   The Camera closes itself after 3 min without use.
 
@@ -222,11 +232,15 @@ All scripts source `_adb.sh`, which uses the **USB cable**. You can pin a device
 `R1_SERIAL=…` or a `.r1_serial` file (git-ignored). If adb says "device not found":
 `adb kill-server; adb start-server`, and check the cable carries data (some only charge).
 
-**Wireless debugging is not recommended.** On this GSI adb asks for no authorization
-(`ro.adb.secure=0`), so with wireless debugging on, anyone on the same Wi-Fi can get a root-capable
-shell. If you need it, turn it on by hand on a trusted network (**Developer options → Wireless
-debugging**, pair once with `adb pair IP:PORT CODE`), run the scripts with `R1_WIFI=1`, and turn it
-off again afterwards. Don't make it persistent.
+**Updating without the cable: Settings → Rete → Aggiorna via Wi-Fi.** On this GSI adb asks for no
+authorization (`ro.adb.secure=0`), so with wireless debugging on, anyone on the same Wi-Fi can get a
+root-capable shell. That's why the launcher turns it on only for **15 minutes** and only on the network
+you marked as home, and turns it off by itself when the time ends, when the Wi-Fi changes or drops, at
+every restart, or with **Spegni ora** (if it is turned on from Android's settings, the launcher turns it
+off). Then on the Mac `./wifi-update.sh [app ...]` finds the R1 on the network (mDNS), installs the latest
+build (and the mini-apps named), and disconnects. The other scripts also fall back to Wi-Fi while the
+window is open (`R1_WIFI=0` = cable only). The first install of this feature needs the cable, and the
+permission granted by `kiosk.sh`. Don't make wireless debugging persistent.
 
 ### Going back
 
@@ -272,9 +286,10 @@ native sizes (multiples of 8 px for Press Start 2P) so it stays crisp.
 | Speech | `r1.speak(text, lang)` |
 | Notifications | `r1.notifications()`, `r1.notificationAccess()`, `r1.dismissNotification(key)`, `r1.dismissAllNotifications()`, `r1.appName(pkg)`, `r1.appColor(pkg)` |
 | Gmail | `r1.gmailStatus()`, `r1.gmailSetup(email, appPassword)`, `r1.gmailForget()` |
-| Photos | `r1.savePhoto(…)`, `r1.savePhotoAsync(…)` → Promise, `r1.photos(folder)`, `r1.deletePhoto(folder, name)`, `r1.sharePhoto(folder, name)` |
+| Photos | `r1.savePhoto(…)`, `r1.savePhotoAsync(…)` → Promise, `r1.photos(folder)`, `r1.deletePhoto(folder, name)`, `r1.sharePhoto(folder, name)`, `r1.shareTargets()`, `r1.sharePhotoTo(folder, name, pkg, cls)` |
 | Wi-Fi share | `r1.startPhotoServer(folder)` → URL + QR, `r1.stopPhotoServer()`, `r1.photoServerState()` |
-| Settings | `r1.openWifiSettings()`, `r1.openSettings()`, `r1.buttonServiceActive()`, `r1.openAccessibilitySettings()` |
+| Settings | `r1.openWifiSettings()`, `r1.openSettings()`, `r1.buttonServiceActive()`, `r1.openAccessibilitySettings()`, `r1.freeSpace()`, `r1.storageInfo()`, `r1.clearCache()` → Promise, `r1.wifiUpdateStatus()` |
+| Page controls | `r1.captureButton(on)` (side button to the page), `r1.captureBack(on)` (back / edge swipe to the page, e.g. to close a menu) |
 | Camera / mic | standard `navigator.mediaDevices.getUserMedia()` |
 
 See `app/src/main/assets/r1.js` for exact signatures. In a desktop browser `r1` is simulated from

@@ -77,17 +77,22 @@ object PhotoShare {
             stopServers()
             http = PhotoServer(app, dir, token, null).also { p.edit().putInt("http", it.start(p.getInt("http", 8765))).apply() }
         }
-        if (https == null || httpsIp != ip) {        // the certificate names the address: new address, new certificate
-            https?.stop(); https = null
-            https = runCatching { PhotoServer(app, dir, token, Tls.context(app, ip)).also { p.edit().putInt("https", it.start(p.getInt("https", 8766))).apply() } }
-                .onFailure { Log.w("R1Photo", "no https", it) }.getOrNull()
-            httpsIp = ip
-        }
         p.edit().putBoolean("on", true).putString("folder", dir.name).apply()
         touch()
         runCatching { app.startForegroundService(Intent(app, PhotoShareService::class.java)) }
             .onFailure { Log.w("R1Photo", "no fg service", it) }
+        // https follows in the background: the QR only needs the http address
+        Thread({ startHttps(app, dir, token, ip); http?.takeIf { it.dir == dir }?.prepareThumbs() }, "photo-prepare").start()
         return info(app, ip)
+    }
+
+    @Synchronized private fun startHttps(app: Context, dir: File, token: String, ip: String) {
+        if (http?.dir != dir || (https != null && httpsIp == ip)) return      // switched off meanwhile, or already there
+        val p = prefs(app)
+        https?.stop()                                // the certificate names the address: new address, new certificate
+        https = runCatching { PhotoServer(app, dir, token, Tls.context(app, ip)).also { p.edit().putInt("https", it.start(p.getInt("https", 8766))).apply() } }
+            .onFailure { Log.w("R1Photo", "no https", it) }.getOrNull()
+        httpsIp = ip
     }
 
     fun info(ctx: Context, ip: String? = wifiIp()): JSONObject {
@@ -178,17 +183,34 @@ object Tls {
         org.bouncycastle.cert.jcajce.JcaX509CertificateConverter().getCertificate(
             b.build(org.bouncycastle.operator.jcajce.JcaContentSignerBuilder("SHA256withRSA").build(key)))
 
-    private fun load(f: File): KeyStore? = runCatching {
-        KeyStore.getInstance("PKCS12").apply { f.inputStream().use { load(it, PASS) } }
-    }.getOrNull()
-    private fun save(f: File, key: PrivateKey, chain: Array<X509Certificate>) {
-        val ks = KeyStore.getInstance("PKCS12").apply { load(null, null); setKeyEntry("k", key, PASS, chain) }
-        val tmp = File(f.path + ".tmp"); tmp.outputStream().use { ks.store(it, PASS) }; tmp.renameTo(f)
+    // A key and its certificates are kept as plain files in the app's private folder. They used to be in
+    // .p12 files: their password was in this source anyway, and opening one took the R1 about 4 seconds.
+    private fun load(ctx: Context, name: String): Pair<PrivateKey, List<X509Certificate>>? = runCatching {
+        val kf = File(dir(ctx), "$name.key"); val cf = File(dir(ctx), "$name.crt")
+        if (kf.isFile && cf.isFile) {
+            val key = java.security.KeyFactory.getInstance("RSA").generatePrivate(java.security.spec.PKCS8EncodedKeySpec(kf.readBytes()))
+            val chain = cf.inputStream().use { java.security.cert.CertificateFactory.getInstance("X.509").generateCertificates(it) }.map { it as X509Certificate }
+            return@runCatching if (chain.isEmpty()) null else key to chain
+        }
+        val old = File(dir(ctx), "$name.p12").takeIf { it.isFile } ?: return@runCatching null
+        val ks = KeyStore.getInstance("PKCS12").apply { old.inputStream().use { load(it, PASS) } }
+        val e = (ks.getKey("k", PASS) as PrivateKey) to ks.getCertificateChain("k").map { it as X509Certificate }
+        save(ctx, name, e.first, e.second)           // once: from now on the quick files
+        e
+    }.onFailure { Log.w("R1Photo", "cannot read $name", it) }.getOrNull()
+
+    private fun save(ctx: Context, name: String, key: PrivateKey, chain: List<X509Certificate>) {
+        fun put(f: File, b: ByteArray) { val tmp = File(f.path + ".tmp"); tmp.writeBytes(b); check(tmp.renameTo(f)) }
+        put(File(dir(ctx), "$name.key"), key.encoded)
+        put(File(dir(ctx), "$name.crt"), chain.map { it.encoded }.reduce { x, y -> x + y })
     }
 
+    private var ca: Pair<PrivateKey, X509Certificate>? = null
     @Synchronized private fun caEntry(ctx: Context): Pair<PrivateKey, X509Certificate> {
-        val f = File(dir(ctx), "ca.p12")
-        load(f)?.let { ks -> return (ks.getKey("k", PASS) as PrivateKey) to (ks.getCertificate("k") as X509Certificate) }
+        ca?.let { return it }
+        load(ctx, "ca")?.let { e -> return (e.first to e.second[0]).also { ca = it } }
+        // never replace an existing CA that cannot be read: the iPhone trusts that one
+        check(dir(ctx).listFiles { x -> x.name.startsWith("ca.") && !x.name.endsWith(".tmp") }.isNullOrEmpty()) { "CA not readable" }
         val kp = rsa(); val now = System.currentTimeMillis()
         val name = org.bouncycastle.asn1.x500.X500Name("CN=R1 Rullino (casa), O=R1")
         val b = org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder(name, serial(), Date(now - 86_400_000L),
@@ -199,8 +221,8 @@ object Tls {
             .addExtension(org.bouncycastle.asn1.x509.Extension.subjectKeyIdentifier, false,
                 org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils().createSubjectKeyIdentifier(kp.public))
         val cert = sign(b, kp.private)
-        save(f, kp.private, arrayOf(cert))
-        return kp.private to cert
+        save(ctx, "ca", kp.private, listOf(cert))
+        return (kp.private to cert).also { ca = it }
     }
 
     /** The CA certificate (DER), to install on the iPhone. */
@@ -209,12 +231,11 @@ object Tls {
     /** TLS for [ip], with a server certificate signed by the CA (validity 397 days, as iOS wants). */
     @Synchronized fun context(ctx: Context, ip: String): SSLContext {
         val (caKey, ca) = caEntry(ctx)
-        val f = File(dir(ctx), "server-$ip.p12")
-        var ks = load(f)?.takeIf { k ->
-            val c = k.getCertificate("k") as? X509Certificate
-            c != null && c.notAfter.after(Date(System.currentTimeMillis() + 86_400_000L * 14)) && c.issuerX500Principal == ca.subjectX500Principal
+        var e = load(ctx, "server-$ip")?.takeIf { (_, chain) ->
+            val c = chain[0]
+            c.notAfter.after(Date(System.currentTimeMillis() + 86_400_000L * 14)) && runCatching { c.verify(ca.publicKey) }.isSuccess
         }
-        if (ks == null) {
+        if (e == null) {
             dir(ctx).listFiles { x -> x.name.startsWith("server-") }?.forEach { it.delete() }
             val kp = rsa(); val now = System.currentTimeMillis()
             val b = org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder(ca, serial(), Date(now - 86_400_000L),
@@ -230,9 +251,10 @@ object Tls {
                         org.bouncycastle.asn1.x509.GeneralName(org.bouncycastle.asn1.x509.GeneralName.dNSName, "r1.local"))))
                 .addExtension(org.bouncycastle.asn1.x509.Extension.authorityKeyIdentifier, false,
                     org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils().createAuthorityKeyIdentifier(ca))
-            save(f, kp.private, arrayOf(sign(b, caKey), ca))
-            ks = load(f)!!
+            e = kp.private to listOf(sign(b, caKey), ca)
+            save(ctx, "server-$ip", e.first, e.second)
         }
+        val ks = KeyStore.getInstance("PKCS12").apply { load(null, null); setKeyEntry("k", e.first, PASS, e.second.toTypedArray()) }
         val kmf = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, PASS) }
         return SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
     }
@@ -423,22 +445,34 @@ class PhotoServer(private val ctx: Context, val dir: File, private val token: St
             override fun close() { out.flush() }
         })
         z.setMethod(ZipOutputStream.STORED)
-        val buf = ByteArray(64 * 1024)
         for (f in files) {
-            val crc = CRC32()
-            f.inputStream().use { i -> while (true) { val n = i.read(buf); if (n < 0) break; crc.update(buf, 0, n) } }
-            z.putNextEntry(ZipEntry(f.name).apply { method = ZipEntry.STORED; size = f.length(); compressedSize = f.length(); this.crc = crc.value; time = f.lastModified() })
-            f.inputStream().use { i -> while (true) { val n = i.read(buf); if (n < 0) break; z.write(buf, 0, n) } }
+            val data = runCatching { f.readBytes() }.getOrNull() ?: continue      // a photo is ~0.5 MB: read it once
+            val crc = CRC32().apply { update(data) }
+            z.putNextEntry(ZipEntry(f.name).apply { method = ZipEntry.STORED; size = data.size.toLong(); compressedSize = size; this.crc = crc.value; time = f.lastModified() })
+            z.write(data)
             z.closeEntry()
         }
         z.finish(); z.close()
         return false
     }
 
-    private val thumbLock = Any()
-    /** ~480 px JPEG for the grid, cached. */
-    private fun thumb(f: File): File = synchronized(thumbLock) {
+    /** Makes the missing grid pictures as soon as the page is switched on, newest first, a few at a time. */
+    fun prepareThumbs() {
+        val todo = java.util.concurrent.ConcurrentLinkedQueue(photos())
+        repeat(THUMB_THREADS) {
+            Thread({ while (server != null) { val f = todo.poll() ?: break; runCatching { thumb(f) } } }, "photo-thumbs")
+                .apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1; start() }
+        }
+    }
+
+    /** ~480 px JPEG for the grid, cached. Different photos are made in parallel, the same one only once. */
+    private fun thumb(f: File): File {
         val t = File(ctx.cacheDir, "thumbs/${dir.name}/${f.name}")
+        if (t.isFile && t.lastModified() >= f.lastModified()) return t
+        return synchronized(LOCKS[(f.name.hashCode() and 0x7fffffff) % LOCKS.size]) { makeThumb(f, t) }
+    }
+
+    private fun makeThumb(f: File, t: File): File {
         if (t.isFile && t.lastModified() >= f.lastModified()) return t
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, o)
@@ -449,8 +483,12 @@ class PhotoServer(private val ctx: Context, val dir: File, private val token: St
         val tmp = File(t.path + ".tmp")
         tmp.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
         b.recycle()
-        tmp.renameTo(t)
-        t
+        return if (tmp.renameTo(t)) t else f
+    }
+
+    private companion object {
+        const val THUMB_THREADS = 4
+        val LOCKS = Array(32) { Any() }       // shared by the http and the https server
     }
 
     private fun errorPage(title: String, msg: String) = """<!doctype html><html lang=it><head><meta charset=utf-8>

@@ -151,13 +151,27 @@ async function load() {
   const j = await r.json();
   photos = j.photos; httpsPort = j.httpsPort; httpPort = j.httpPort;
   for (const n of [...chosen]) if (!photos.some(p => p.n === n)) chosen.delete(n);
-  render();
+  render(); goSecure();
   const m = location.hash.match(/sel=([^&]*)/);
   if (m) {
     decodeURIComponent(m[1]).split(',').forEach(n => photos.some(p => p.n === n) && chosen.add(n));
     history.replaceState(null, '', location.pathname);
     if (chosen.size) { setSel(true); save(); }
   }
+}
+// already trusted (certificate installed)? then go to the secure page, where «Salva in Foto» works
+let probed = false, asked = 0;
+async function goSecure() {
+  if (SECURE || probed) return;
+  if (!httpsPort) {                                  // https starts a few seconds after the QR: ask again
+    if (asked++ < 5) setTimeout(async () => {
+      try { httpsPort = (await (await fetch(BASE + 'api/list', { cache: 'no-store' })).json()).httpsPort; } catch (e) {}
+      goSecure();
+    }, 2000);
+    return;
+  }
+  probed = true;
+  if (await httpsTrusted() && !document.body.classList.contains('sel') && !$('view').classList.contains('open')) location.replace(secureUrl());
 }
 function offline() { $('off').classList.add('open'); }
 setInterval(() => { if (!document.hidden) fetch(BASE + 'api/ping', { cache: 'no-store' }).then(r => { if (r.ok) $('off').classList.remove('open'); }, offline); }, 15000);
@@ -223,12 +237,16 @@ function secureUrl(names) {
 function download(url) { const a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }
 
 async function fetchFiles(names, onStep) {
-  const files = [];
-  for (const n of names) {
-    const r = await fetch(BASE + 'p/' + encodeURIComponent(n));
-    files.push(new File([await r.blob()], n, { type: 'image/jpeg' }));
-    onStep && onStep(files.length);
-  }
+  // four at a time: about twice as fast as one after the other
+  const files = new Array(names.length); let next = 0, done = 0, failed = false;
+  await Promise.all(Array.from({ length: Math.min(4, names.length) }, async () => {
+    while (next < names.length) {
+      const i = next++, r = await fetch(BASE + 'p/' + encodeURIComponent(names[i]));
+      if (!r.ok) throw new Error('foto ' + r.status);
+      files[i] = new File([await r.blob()], names[i], { type: 'image/jpeg' });
+      if (!failed && onStep) onStep(++done);
+    }
+  })).catch(e => { failed = true; next = names.length; throw e; });
   return files;
 }
 
@@ -393,8 +411,6 @@ $('view').addEventListener('click', e => { if (!('ontouchstart' in window) && !e
 
 
 document.fonts.ready.then(load);
-// already trusted (certificate installed)? then go to the secure page, where «Salva in Foto» works
-if (!SECURE) setTimeout(async () => { if (httpsPort && await httpsTrusted()) location.replace(secureUrl()); }, 800);
 </script>
 </body>
 </html>

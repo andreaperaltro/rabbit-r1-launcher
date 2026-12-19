@@ -67,6 +67,8 @@ Screenshots use the built-in demo data, not real notifications.
   icon, and Android's share sheet as a fallback.
 - **Wi-Fi share to iPhone/Mac**: a QR code opens a web gallery served by the R1 on the local network
   (random token in the URL, LAN only, keeps running with the screen off, stops after 30 min idle).
+  The QR shows in under half a second; the grid pictures are made in the background while you scan it, and
+  photos download four at a time (30 photos, 13.5 MB, in about a second on 5 GHz Wi-Fi, measured from a Mac).
   Fullscreen viewer with swipe, download, multi-select, ZIP, and **save straight to Photos** through
   the iOS share sheet once the R1's own certificate is trusted (the R1 creates a tiny local CA; its
   private key never leaves the device).

@@ -15,6 +15,10 @@ the R1's scroll wheel, side button and rotating camera, with a UI designed in Fi
 |---|---|
 | ![](docs/screens/settings-group.png) | ![](docs/screens/settings-memoria.png) |
 
+| Camera: the wheel shows the looks as a list | Camera: drag for the two values, diagonally for both |
+|---|---|
+| ![](docs/screens/camera-list.png) | ![](docs/screens/camera-drag.png) |
+
 Camera, all 21 looks (order of the wheel; full table in [Camera looks](#camera-looks)):
 
 | Calda 400 | Diapositiva | Bianco e nero | Scaduta | Istantanea | Cinema notte | Estate 90 |
@@ -54,7 +58,7 @@ Screenshots use the built-in demo data, not real notifications.
 - **Camera**: 21 film looks rendered in a WebGL shader (warm 400, slide, B&W, expired, instant with
   frame, night cinema, pixel, handheld console, CRT, VHS, thermal, green phosphor, 4-colour…:
   full list in [Camera looks](#camera-looks)),
-  two controls per look (horizontal and vertical swipe: grain, contrast, warmth, pixel size, threshold…),
+  two controls per look, live while you drag (horizontal and vertical: grain, contrast, warmth, pixel size, threshold…),
   a random light leak for every shot on the expired-film looks, optional orange date stamp, instant shutter on the side button, quick consecutive shots
   (JPEG encoding runs in a worker). Photos carry the GPS position in their EXIF (see [Location](#location)).
 - **Rullino** (camera roll): grid by day, full view, share, delete. Photos are kept once, in
@@ -94,8 +98,20 @@ Screenshots use the built-in demo data, not real notifications.
 
 ### Camera looks
 
-All 21 looks, in the order of the wheel. Swipe left/right and up/down on the preview to adjust the two
-controls of each look (the hint at the bottom of the screen names them). Looks with a light leak get a
+All 21 looks, in the order of the wheel. Controls:
+
+| Control | What it does |
+|---|---|
+| Wheel | changes look: a list with the current one in the middle, two before and two after fading out |
+| Drag left/right, up/down | changes the look's first / second value while the finger moves; diagonally, both. The values show as small text at the bottom |
+| Double tap | both values back to the look as designed |
+| Side button | takes the photo |
+| Bottom left / bottom right | opens the Rullino / flips the camera |
+| DATA (top right) | orange date stamp on the photo, on or off |
+
+The viewfinder runs on small copies of the camera frames, made in a worker, so the GPU queue stays short: a
+new look is on screen in 40-50 ms (it was about 144), measured on the R1 from a touch to the displayed frame.
+Photos always use the full frame (1440×1920). Looks with a light leak get a
 different random one (position, colour, size) for every photo.
 
 | # | Look | English | Type | ↔ swipe | ↕ swipe | Random light leak |

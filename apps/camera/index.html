@@ -31,6 +31,22 @@
     pointer-events: none; }
   #big div { font-family: var(--text); font-size: 30px; text-transform: none; margin-top: 8px; opacity: .9; }
   #big.show { opacity: 1; }
+  /* changing look: the current name in the middle, two before and two after fading out. The rows are
+     built once; a change only moves them (transform + opacity), so it costs no layout */
+  #pick { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; font-family: var(--title); font-size: 24px;
+    line-height: 56px; text-transform: uppercase; text-align: center; white-space: nowrap;
+    text-shadow: 2px 0 #000, -2px 0 #000, 0 2px #000, 0 -2px #000, 2px 2px #000, -2px -2px #000, 2px -2px #000, -2px 2px #000; }
+  #pick.show { opacity: 1; transition: none; }
+  #pick div { position: absolute; left: 0; right: 0; top: 292px; height: 56px; opacity: 0; visibility: hidden;
+    transition: transform .12s ease-out, opacity .12s ease-out; }
+  #pick div.near { visibility: visible; }
+  /* while dragging: the two values, small, in place of the hint at the bottom (the photo is the focus) */
+  #ctl { position: absolute; left: 100px; right: 100px; bottom: 34px; font-family: var(--title); font-size: 14px; line-height: 24px;
+    text-transform: uppercase; text-align: center; white-space: nowrap; opacity: 0; transition: opacity .25s; pointer-events: none;
+    text-shadow: 2px 0 #000, -2px 0 #000, 0 2px #000, 0 -2px #000, 2px 2px #000, -2px -2px #000, 2px -2px #000, -2px 2px #000; }
+  #ctl.show { opacity: 1; transition: none; }
+  #ctl div { opacity: .45; } #ctl div.on { opacity: 1; }
+  #bottom.quiet { color: transparent; }
   #date { position: absolute; right: 30px; bottom: 106px; font-family: "Courier New", monospace; font-size: 26px; font-weight: 700; color: #ff9a2e;
     text-shadow: 0 0 6px #ff5a00; letter-spacing: 2px; display: none; pointer-events: none; }
   #bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 112px; padding: 0 104px 44px; font-size: 24px; line-height: 1.15;
@@ -72,6 +88,8 @@
 <div id="lastHit"></div>
 <div id="flip"></div>
 <div id="big"></div>
+<div id="pick"></div>
+<div id="ctl"><div></div><div></div></div>
 <div id="shutter"></div>
 <div id="err"></div>
 
@@ -282,6 +300,44 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 const U = {}; ['tex','crop','mirror','time','res','texel','exp_','con','sat','temp','tint','fade','grain','gsize',
   'vig','hal','bw','leak','sh','hi','leakPos','leakCol','leakSize','mode','px','prm','k','q2'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
 
+// second small program: the three planes of a raw camera frame (Y, U, V) -> one RGB texture for the viewfinder
+const prog2 = gl.createProgram();
+gl.attachShader(prog2, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog2, sh(gl.FRAGMENT_SHADER, `precision mediump float;
+varying vec2 uv; uniform sampler2D ty, tu, tv; uniform float full;
+void main(){
+  float y = texture2D(ty, uv).r, u = texture2D(tu, uv).r - .502, v = texture2D(tv, uv).r - .502;
+  if (full < .5) { y = (y - .0627) * 1.1644; u *= 1.1384; v *= 1.1384; }
+  gl_FragColor = vec4(clamp(vec3(y + 1.402*v, y - .3441*u - .7141*v, y + 1.772*u), 0., 1.), 1.);
+}`));
+gl.bindAttribLocation(prog2, pLoc, 'p'); gl.linkProgram(prog2);
+const newTex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]
+    .forEach(([k, x]) => gl.texParameteri(gl.TEXTURE_2D, k, x)); return t; };
+const planes = [newTex(), newTex(), newTex()], small = newTex(), fbo = gl.createFramebuffer();
+gl.useProgram(prog2); ['ty', 'tu', 'tv'].forEach((n, i) => gl.uniform1i(gl.getUniformLocation(prog2, n), i));
+const uFull = gl.getUniformLocation(prog2, 'full');
+gl.useProgram(prog); gl.bindTexture(gl.TEXTURE_2D, texture);
+let smallW = 0, smallH = 0;
+function uploadSmall(m) {
+  gl.useProgram(prog2); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  const cw = m.w >> 1, ch = m.h >> 1, n = m.w * m.h;
+  [[m.w, m.h, 0], [cw, ch, n], [cw, ch, n + cw * ch]].forEach(([w, h, at], i) => {
+    gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, planes[i]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, w, h, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, new Uint8Array(m.buf, at, w * h));
+  });
+  gl.activeTexture(gl.TEXTURE0);
+  if (smallW !== m.w || smallH !== m.h) {
+    smallW = m.w; smallH = m.h; gl.bindTexture(gl.TEXTURE_2D, small);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, m.w, m.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindTexture(gl.TEXTURE_2D, planes[0]);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, small, 0);
+  gl.viewport(0, 0, m.w, m.h); gl.uniform1f(uFull, m.full ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(prog); gl.bindTexture(gl.TEXTURE_2D, texture);
+}
+
 // ───────────────────────── state ─────────────────────────
 const v = document.getElementById('v');
 const $ = id => document.getElementById(id);
@@ -308,10 +364,16 @@ function cropFor(vw, vh, aspect) {        // cover-crop the video to the output 
   return va > aspect ? [(1 - aspect / va) / 2, 0, aspect / va, 1] : [0, (1 - va / aspect) / 2, 1, va / aspect];
 }
 
-function draw(w, h, timeSeed) {
+let hasFrame = false;              // there is a camera frame on the GPU
+// reuse = draw the frame already on the GPU (no upload). With the feed on, the viewfinder uses its small
+// frames; a photo always uploads the full frame from the video
+function draw(w, h, timeSeed, reuse) {
   const B = PRESETS[film.preset], P = B.mode ? B : tune(B);
   gl.viewport(0, 0, w, h);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
+  const fromFeed = reuse && feed && feed.ready;
+  gl.bindTexture(gl.TEXTURE_2D, fromFeed ? small : texture);
+  if (!fromFeed && (!reuse || !hasFrame)) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
+  hasFrame = true;
   gl.uniform4fv(U.crop, cropFor(v.videoWidth, v.videoHeight, w / h));
   gl.uniform1f(U.mirror, isFront() ? 1 : 0);
   gl.uniform1f(U.time, timeSeed);
@@ -330,20 +392,92 @@ function draw(w, h, timeSeed) {
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
+// after a change of look or of its controls: show it at once, without waiting for the next camera frame
+function redraw() {
+  if (v.readyState >= 2 && !busy && canvas.width === 480) draw(480, 640, performance.now() / 1000, true);
+}
+
 // The viewfinder draws once per new camera frame, not on every screen refresh: the sensor gives
 // ~25 fps at full size, so the extra draws only re-uploaded the same 1440×1920 frame (14 ms each).
 const rvfc = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let loopId = 0, loopAt = 0;
 function loop() {
   loopAt = performance.now();
-  if (v.readyState >= 2 && !busy && canvas.width === 480) draw(480, 640, loopAt / 1000);
+  if (v.readyState >= 2 && !busy && canvas.width === 480 && !(feed && feed.ready)) draw(480, 640, loopAt / 1000);
   if (rvfc) loopId = v.requestVideoFrameCallback(loop); else requestAnimationFrame(loop);
+}
+
+// The feed: giving the <video> to WebGL costs ~70 ms of GPU work per frame whatever its size, and a change of
+// look waited in that queue (~140 ms to the screen). So a worker reads the raw frames, shrinks them to the
+// viewfinder size and only those ~0.5 MB go to the GPU. If anything is missing, the loop above does the job.
+const FEED_SRC = `
+let free = [], size = 0, raw;
+async function run(readable) {
+  const rd = readable.getReader();
+  for (;;) {
+    const { value: f, done } = await rd.read(); if (done) return;
+    try {
+      const w = f.codedWidth, h = f.codedHeight, nv = f.format === 'NV12';
+      if ((!nv && f.format !== 'I420') || f.rotation) throw new Error('format ' + f.format + ' ' + f.rotation);
+      const k = Math.max(1, Math.floor(Math.min(w, h) / 480)), W = Math.floor(w / k) & ~1, H = Math.floor(h / k) & ~1;
+      const need = W * H * 3 / 2;
+      if (need !== size) { size = need; free = [new ArrayBuffer(need), new ArrayBuffer(need)]; }
+      if (!free.length) continue;                        // the page is still busy with the last two: drop this one
+      const n = f.allocationSize(); if (!raw || raw.length !== n) raw = new Uint8Array(n);
+      const L = await f.copyTo(raw), buf = free.pop(), o = new Uint8Array(buf);
+      const d = k > 1 ? 1 : 0, s0 = L[0].stride; let q = 0;
+      for (let y = 0; y < H; y++) {
+        let a = L[0].offset + y * k * s0, b = a + d * s0;
+        for (let x = 0; x < W; x++, a += k, b += k) o[q++] = (raw[a] + raw[a + d] + raw[b] + raw[b + d]) >> 2;
+      }
+      const cw = W >> 1, ch = H >> 1, st = nv ? 2 * k : k;
+      for (let p = 0; p < 2; p++) {
+        const l = nv ? L[1] : L[1 + p], off = l.offset + (nv ? p : 0);
+        for (let y = 0; y < ch; y++) { let a = off + y * k * l.stride; for (let x = 0; x < cw; x++, a += st) o[q++] = raw[a]; }
+      }
+      postMessage({ buf, w: W, h: H, full: !!f.colorSpace.fullRange }, [buf]);
+    } finally { f.close(); }
+  }
+}
+onmessage = e => {
+  if (e.data.readable) run(e.data.readable).catch(x => postMessage({ error: String(x) }));
+  else if (e.data.buf.byteLength === size) free.push(e.data.buf);
+};`;
+let feed = null;
+function stopFeed() {
+  if (!feed) return;
+  feed.track.stop(); feed.worker.terminate(); feed = null; hasFrame = false;
+}
+function startFeed() {
+  stopFeed();
+  if (typeof MediaStreamTrackProcessor !== 'function' || !stream) return;
+  try {
+    const track = stream.getVideoTracks()[0].clone();
+    const worker = new Worker(URL.createObjectURL(new Blob([FEED_SRC], { type: 'text/javascript' })));
+    const f = feed = { track, worker, ready: false, next: null, at: performance.now() };
+    worker.onmessage = e => {
+      if (feed !== f) return;
+      if (e.data.error) { console.log('feed off: ' + e.data.error); stopFeed(); return; }
+      const first = !f.next; if (f.next) worker.postMessage({ buf: f.next.buf }, [f.next.buf]);
+      f.next = e.data; f.at = performance.now();
+      if (first) requestAnimationFrame(() => showFeed(f));
+    };
+    const { readable } = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 });
+    worker.postMessage({ readable }, [readable]);
+  } catch (e) { console.log('feed off: ' + e); stopFeed(); }
+}
+function showFeed(f) {
+  if (feed !== f || !f.next) return;
+  const m = f.next; f.next = null;
+  uploadSmall(m); f.ready = true; f.worker.postMessage({ buf: m.buf }, [m.buf]);
+  redraw();
 }
 
 // ───────────────────────── camera (one motorized camera: back/front) ─────────────────────────
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const isFront = () => /front/.test(cams[camIdx]?.label || '');
 async function stopCam() {
+  stopFeed();
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; v.srcObject = null; await sleep(700); }
 }
 async function startCam(isRetry) {
@@ -371,6 +505,7 @@ async function startCam(isRetry) {
     }
     if (v.readyState < 2) throw new Error('nessuna immagine dalla camera. Esci e rientra nell\'app.');
     $('err').style.display = 'none';
+    startFeed();
   } catch (e) {
     $('err').style.display = 'grid'; $('err').textContent = 'Camera non disponibile: ' + e.message;
   } finally {
@@ -383,7 +518,7 @@ let paused = false, again = false, wakeAt = 0, lastFrame = 0, lastTime = -1;
 // position for the photos' EXIF: the GPS is on only while the camera is (setting "Posizione nelle foto")
 function geo(on) { if (on && r1.geoPhotos()) r1.locStart(); else r1.locStop(); }
 function pauseCam() {
-  paused = true; again = false; geo(false);
+  paused = true; again = false; geo(false); stopFeed();
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; v.srcObject = null; }
 }
 function resumeCam() {
@@ -412,6 +547,7 @@ setInterval(() => {
   const now = performance.now();
   // frames arrive but the per-frame loop was lost (e.g. with a new stream): start it again
   if (rvfc && v.readyState >= 2 && now - loopAt > 1500) { v.cancelVideoFrameCallback(loopId); loop(); }
+  if (feed && now - feed.at > 1500) { console.log('feed stalled'); stopFeed(); }   // back to the plain loop
   if (v.currentTime !== lastTime) { lastTime = v.currentTime; lastFrame = now; return; }
   if (now - lastFrame > 1200) { lastFrame = now; console.log('camera stalled: reopening'); startCam(); }
 }, 400);
@@ -433,7 +569,9 @@ function advanceSound() { for (let i = 0; i < 9; i++) noise(.018, .5, 3200 - i *
 // ───────────────────────── UI ─────────────────────────
 const p2 = n => String(n).padStart(2, '0');
 const stamp = () => { const d = new Date(); return `${p2(d.getDate())} ${p2(d.getMonth() + 1)} ${p2(d.getFullYear() % 100)}`; };   // day month year
-function ui() {
+// ui = look + roll thumbnail. Changing look only needs uiLook: reading the photo list is slow
+function ui() { uiLook(); uiRoll(); }
+function uiLook() {
   const P = PRESETS[film.preset];
   $('preset').textContent = P.name;
   $('bottom').textContent = [P.p && `↔ ${P.p.label}`, P.q && `↕ ${P.q.label}`].filter(Boolean).join(' · ');
@@ -441,12 +579,34 @@ function ui() {
   $('frame').className = P.instant ? 'instant' : '';
   $('date').textContent = stamp();
   $('date').style.display = film.date ? 'block' : 'none';
+}
+function uiRoll() {
   const list = r1.photos(FOLDER);
   if (list.length) { $('last').src = `/photos/${FOLDER}/${list[0]}`; $('last').style.display = 'block'; }
   else $('last').style.display = 'none';
 }
+// the list of looks (cyclic): row i sits at its distance from the current look
+const ROW = 56, FADE = [1, .5, .2];
+const rows = PRESETS.map(P => { const d = document.createElement('div'); d.textContent = P.name; $('pick').appendChild(d); return d; });
+let pickT;
+function showPicker() {
+  const n = PRESETS.length;
+  rows.forEach((d, i) => {
+    let o = (i - film.preset + n) % n; if (o > n / 2) o -= n;
+    const near = Math.abs(o) <= 3;                       // 3 = the rows sliding in and out, invisible
+    if (near || d.near) {
+      d.style.transform = `translateY(${o * ROW}px)`; d.style.opacity = FADE[Math.abs(o)] || 0;
+      if (near !== d.near) d.classList.toggle('near', near);
+    }
+    d.near = near;
+  });
+  $('big').classList.remove('show');
+  $('pick').classList.add('show'); clearTimeout(pickT);
+  pickT = setTimeout(() => $('pick').classList.remove('show'), 1000);
+}
 let bigT;
 function showBig(text, sub) {
+  $('pick').classList.remove('show');
   const P = PRESETS[film.preset];
   $('big').innerHTML = '<span></span><div></div>';
   $('big').firstChild.textContent = text || P.name;
@@ -553,11 +713,18 @@ function cancelLastShot() {
 }
 
 // ───────────────────────── controls ─────────────────────────
+// ...names, saving and vibration one frame later (together they would delay the look by 15-20 ms)
+let labelsDue = false;
+function lookLabels() {
+  labelsDue = false;
+  hideCtl(0); uiLook(); showPicker(); saveFilm(); r1.vibrate(10);
+}
 function changePreset(step) {
   film.preset = (film.preset + step + PRESETS.length) % PRESETS.length;
-  saveFilm(); ui(); showBig(); r1.vibrate(10);
+  redraw();                                          // the new look goes on screen first, alone...
+  if (!labelsDue) { labelsDue = true; requestAnimationFrame(() => setTimeout(lookLabels, 0)); }
 }
-// wheel = change film; swipe up or down = flip the camera; side button = shoot
+// wheel = change film; side button = shoot; button bottom right = flip the camera
 r1.on('wheel', e => changePreset(e.dir === 'down' ? 1 : -1));
 function flipCam() {
   if (busy || cams.length < 2) return;
@@ -570,31 +737,93 @@ $('last').onclick = $('lastHit').onclick = () => r1.open('rullino');
 $('flip').appendChild(r1icon('refresh', 36));
 $('flip').onclick = () => flipCam();
 
-// swipes change the look's two controls: horizontal = p (right = more), vertical = q (up = more)
-function changeParam(steps, w = 'p') {
-  const P = PRESETS[film.preset], c = P[w];
-  if (!c) { showBig(P.name, 'nessuna regolazione in questa direzione'); return; }
-  const v0 = ctlOf(P, w), v1 = Math.max(c.min, Math.min(c.max, v0 + steps * c.step));
-  (w === 'p' ? film.params : film.params2)[P.name] = v1; saveFilm(); r1.vibrate(v1 === v0 ? 40 : 10);
-  showBig(`${c.label} ${c.key && v1 > 0 ? '+' : ''}${v1}`, P.name);
+// dragging on the preview changes the look's two controls while the finger moves, also together:
+// left/right = p (right = more), up/down = q (up = more), diagonal = both. Small deviations from a straight
+// line don't touch the other control. Double tap = both back to the look as designed. A single tap does
+// nothing (the side button shoots).
+const DEAD_PX = 14, SIDE = .35, STEP_PX = 26, TAP_MS = 350;
+const store = w => w === 'p' ? film.params : film.params2;
+const FINE = { pixel: 1, colori: 1, righe: .25 };         // whole values where in-between ones make no sense
+const shown = (c, val) => { const n = Math.round(val); return `${c.label} ${c.key && n > 0 ? '+' : ''}${n || 0}`; };
+let ctlT;
+function showCtl(P, on) {
+  if (!$('ctl').classList.contains('show')) {
+    $('big').classList.remove('show'); $('pick').classList.remove('show');
+    $('ctl').classList.add('show'); $('bottom').classList.add('quiet');
+  }
+  clearTimeout(ctlT);
+  ['p', 'q'].forEach((w, i) => {
+    const el = $('ctl').children[i], t = P[w] ? shown(P[w], ctlOf(P, w)) : '';
+    if (el.textContent !== t) el.textContent = t;
+    if (el.classList.contains('on') !== !!on[w]) el.classList.toggle('on', !!on[w]);
+  });
 }
-
-// touch: horizontal swipe = first control, vertical = second (a tap does nothing: the side button shoots);
-// bottom-left opens the roll, bottom-right flips the camera
-let t0 = null;
-canvas.addEventListener('pointerdown', e => { t0 = { x: e.clientX, y: e.clientY, t: Date.now() }; });
-canvas.addEventListener('pointerup', e => {
-  if (!t0) return;
-  const dx = e.clientX - t0.x, dy = e.clientY - t0.y, dt = Date.now() - t0.t;
-  t0 = null;
-  if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) changeParam(-Math.sign(dy) * Math.max(1, Math.round(Math.abs(dy) / 50)), 'q');
-  else if (Math.abs(dx) > 40) changeParam(Math.sign(dx) * Math.max(1, Math.round(Math.abs(dx) / 50)));
+const hideCtl = ms => { clearTimeout(ctlT); ctlT = setTimeout(() => {
+  $('ctl').classList.remove('show'); $('bottom').classList.remove('quiet'); }, ms); };
+let buzzAt = 0;
+function buzz() {                                         // light tick at every whole step, after the frame
+  const now = performance.now(); if (now - buzzAt < 45) return;
+  buzzAt = now; requestAnimationFrame(() => setTimeout(() => r1.vibrate(6), 0));
+}
+function resetLook() {
+  const P = PRESETS[film.preset];
+  delete film.params[P.name]; delete film.params2[P.name];
+  redraw(); saveFilm(); r1.vibrate(25); showBig(P.name, 'valori originali');
+}
+let drag = null, lastTap = null;
+canvas.addEventListener('pointerdown', e => {
+  if (drag || !e.isPrimary) return;
+  canvas.setPointerCapture(e.pointerId);
+  const P = PRESETS[film.preset];
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), P, from: {}, start: { p: ctlOf(P, 'p'), q: ctlOf(P, 'q') } };
 });
-canvas.addEventListener('pointercancel', () => t0 = null);
+function dragTo(e) {
+  const d = drag; if (!d || e.pointerId !== d.id) return;
+  const P = d.P;
+  if (P !== PRESETS[film.preset]) { drag = null; hideCtl(0); return; }        // the wheel changed look meanwhile
+  const move = { p: e.clientX - d.x, q: d.y - e.clientY };
+  let changed = false, tick = false, began = false;
+  for (const [w, o] of [['p', 'q'], ['q', 'p']]) {
+    const c = P[w]; if (!c) continue;
+    if (d.from[w] === undefined) {
+      const need = Math.max(DEAD_PX, SIDE * Math.abs(move[o]));
+      if (Math.abs(move[w]) < need) continue;
+      d.from[w] = Math.sign(move[w]) * need; began = true;                     // starts from 0: no jump
+    }
+    const fine = c.key ? .1 : FINE[c.label] || .1, v0 = ctlOf(P, w);
+    const raw = d.start[w] + (move[w] - d.from[w]) / STEP_PX * c.step;
+    const v1 = Math.max(c.min, Math.min(c.max, +(Math.round(raw / fine) * fine).toFixed(2)));
+    if (v1 === v0) continue;
+    store(w)[P.name] = v1; changed = true;
+    if (Math.round(v1) !== Math.round(v0)) tick = true;
+  }
+  if (began) lastTap = null;
+  if (changed) redraw();
+  if (changed || began) showCtl(P, { p: d.from.p !== undefined, q: d.from.q !== undefined });
+  if (tick) buzz();
+}
+const dragged = d => d.from.p !== undefined || d.from.q !== undefined;
+canvas.addEventListener('pointermove', dragTo);
+canvas.addEventListener('pointerup', e => {
+  dragTo(e);                                         // the last bit of movement arrives with the release
+  const d = drag; if (!d || e.pointerId !== d.id) return;
+  drag = null;
+  if (dragged(d)) { saveFilm(); hideCtl(700); return; }
+  const now = Date.now();
+  if (now - d.t > TAP_MS) { lastTap = null; return; }
+  if (lastTap && now - lastTap.t < TAP_MS && Math.hypot(d.x - lastTap.x, d.y - lastTap.y) < 50) { lastTap = null; resetLook(); }
+  else lastTap = { t: now, x: d.x, y: d.y };
+});
+// the launcher took the gesture (back from the left edge, menu from the bottom): put the values back
+canvas.addEventListener('pointercancel', e => {
+  const d = drag; if (!d || e.pointerId !== d.id) return;
+  drag = null;
+  if (dragged(d)) { if (d.P.p) store('p')[d.P.name] = d.start.p; if (d.P.q) store('q')[d.P.name] = d.start.q; redraw(); hideCtl(0); }
+});
 canvas.style.touchAction = 'none';
-addEventListener('pagehide', () => stream && stream.getTracks().forEach(t => t.stop()));
+addEventListener('pagehide', () => { stopFeed(); stream && stream.getTracks().forEach(t => t.stop()); });
 
-ui(); showBig(); startCam(); loop();
+ui(); showPicker(); startCam(); loop();
 </script>
 </body>
 </html>

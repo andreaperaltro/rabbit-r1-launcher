@@ -63,6 +63,10 @@
       else if (window.speechSynthesis) speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(text), { lang }));
     },
     motion(on = true) { N && N.motion(!!on); },
+    // Camera: r1.gestures(true), then r1.on('turn', e => e.deg) (0|90|180|270, clockwise) and r1.on('shake', ...)
+    gestures(on = true) { N && N.gestures && N.gestures(!!on); },
+    // Livella: r1.gravity(true), then r1.on('gravity', e => e.x, e.y, e.z): which way is up, in m/s²
+    gravity(on = true) { N && N.gravity && N.gravity(!!on); },
     apps() { return N ? JSON.parse(N.listApps()) : []; },
     info() { return N ? JSON.parse(N.info()) : {}; },
     buttonServiceActive() { return N ? N.buttonServiceActive() : false; },

@@ -7,13 +7,13 @@ cd "$(dirname "$0")"
 NAME="${1:?Usage: ./push-app.sh NAME (folder inside apps/)}"
 [ -f "apps/$NAME/index.html" ] || { echo "apps/$NAME/index.html not found"; exit 1; }
 PKG=dev.andrea.r1launcher
-TMP=/data/local/tmp/r1app-$NAME
+# adb puts it in the launcher's folder on the shared storage (no other app can write there) and the
+# launcher moves it in among its apps and opens it
+DIR=/sdcard/Android/data/$PKG/files/push
+TMP=/data/local/tmp/r1app-$NAME                    # adb push can't create folders in there directly
 adb shell rm -rf "$TMP"
 adb push "apps/$NAME" "$TMP" >/dev/null
-adb shell chmod -R a+rX "$TMP"
-# run-as works because the launcher is a debug build: it copies into the app's private files/apps
-adb shell "run-as $PKG sh -c 'mkdir -p files/apps && rm -rf files/apps/$NAME && cp -r $TMP files/apps/$NAME'"
-adb shell rm -rf "$TMP"
-adb shell am start -n $PKG/.MainActivity \
-  -d "https://appassets.androidplatform.net/apps/$NAME/index.html" >/dev/null
-echo "✓ $NAME sent to the R1 and opened"
+adb shell "mkdir -p $DIR && rm -rf $DIR/$NAME && cp -r $TMP $DIR/$NAME && rm -rf $TMP"
+adb shell am start -n $PKG/.MainActivity -a $PKG.PUSH_APP --es name "$NAME" >/dev/null
+for _ in $(seq 40); do adb shell "[ -e $DIR/$NAME ]" || { echo "✓ $NAME sent to the R1 and opened"; exit 0; }; sleep 0.25; done
+echo "the launcher did not take $NAME (is it up to date? ./build-install.sh)" >&2; exit 1

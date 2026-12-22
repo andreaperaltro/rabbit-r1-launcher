@@ -60,13 +60,14 @@ Screenshots use the built-in demo data, not real notifications.
   full list in [Camera looks](#camera-looks)),
   two controls per look, live while you drag (horizontal and vertical: grain, contrast, warmth, pixel size, threshold…),
   a random light leak for every shot on the expired-film looks, optional orange date stamp, instant shutter on the side button, quick consecutive shots
-  (JPEG encoding runs in a worker). Photos carry the GPS position in their EXIF (see [Location](#location)).
+  (JPEG encoding runs in a worker). Held sideways, the photo is saved upright; a firm shake picks a look at random.
+  Photos carry the GPS position in their EXIF (see [Location](#location)).
 - **Rullino** (camera roll): grid by day, full view, share, delete. Photos are kept once, in
   `Pictures/Rullino`, so Android's gallery sees them too. **Condividi** opens the launcher's own menu
   (wheel + side button or touch, back to close): Wi-Fi / iPhone, the apps that accept a photo with their
   icon, and Android's share sheet as a fallback.
 - **Wi-Fi share to iPhone/Mac**: a QR code opens a web gallery served by the R1 on the local network
-  (random token in the URL, LAN only, keeps running with the screen off, stops after 30 min idle).
+  (random token in the URL, LAN only, keeps running with the screen off, stops after 10 min idle).
   The QR shows in under half a second; the grid pictures are made in the background while you scan it, and
   photos download four at a time (30 photos, 13.5 MB, in about a second on 5 GHz Wi-Fi, measured from a Mac).
   Fullscreen viewer with swipe, download, multi-select, ZIP, and **save straight to Photos** through
@@ -86,6 +87,14 @@ Screenshots use the built-in demo data, not real notifications.
   | Not oriented yet | Oriented (gyroscope) | Coordinates (sample position) |
   |---|---|---|
   | ![](docs/screens/bussola-walk.png) | ![](docs/screens/bussola.png) | ![](docs/screens/bussola-coords.png) |
+- **Livella** (spirit level): a pixel-art bubble with the two angles when the R1 lies flat, the horizon line and its
+  angle when it stands on an edge; green and a short vibration under half a degree. **azzera** takes the position
+  of now as level until the app is closed; **calibra** removes the sensor's own error with two readings of the
+  same place, the second turned by half a turn: on the table, or standing and then upside down (the place need not be level).
+
+  | Flat: bubble and the two angles | On an edge: horizon and angle |
+  |---|---|
+  | ![](docs/screens/livella.png) | ![](docs/screens/livella-edge.png) |
 - **Native bottom menu** (swipe up from the bottom edge) and a **custom power menu**
   (power off / restart / sleep).
 - **Back gesture**: swipe from the left edge.
@@ -209,7 +218,7 @@ Requirements: JDK 17 (`brew install openjdk@17`, or set `JAVA_HOME`) and the And
 ```bash
 git clone https://github.com/andreaperaltro/rabbit-r1-launcher.git
 cd rabbit-r1-launcher
-bash build-install.sh         # builds the debug APK, installs it, makes it the home app
+bash build-install.sh         # builds the release APK (signed with your debug key), installs it, makes it the home app
 ```
 
 Grant the permissions it asks for (camera, microphone), then allow notification access:
@@ -298,9 +307,9 @@ native sizes (multiples of 8 px for Press Start 2P) so it stays crisp.
 
 | Area | API |
 |---|---|
-| Events | `r1.on(type, fn)` / `r1.off(type, fn)`; types: `wheel` `{dir}`, `button` `{type: down \| up \| press \| longpress \| cancel}`, `motion`, `back`, `notification`, `notification-removed`, `gmail-status` |
+| Events | `r1.on(type, fn)` / `r1.off(type, fn)`; types: `wheel` `{dir}`, `button` `{type: down \| up \| press \| longpress \| cancel}`, `motion`, `turn` `{deg}`, `shake`, `gravity` `{x, y, z}`, `back`, `notification`, `notification-removed`, `gmail-status` |
 | Navigation | `r1.home()`, `r1.open(appId)`, `r1.apps()`, `r1.openDev()` |
-| Device | `r1.info()`, `r1.battery()`, `r1.online()`, `r1.vibrate(ms)`, `r1.motion(on)` |
+| Device | `r1.info()`, `r1.battery()`, `r1.online()`, `r1.vibrate(ms)`, `r1.motion(on)`, `r1.gestures(on)` (`turn` and `shake`), `r1.gravity(on)` (which way is down); all off again when the page changes or the screen turns off |
 | Volume | `r1.volume(stream)`, `r1.setVolume(stream, level)` |
 | Speech | `r1.speak(text, lang)` |
 | Notifications | `r1.notifications()`, `r1.notificationAccess()`, `r1.dismissNotification(key)`, `r1.dismissAllNotifications()`, `r1.appName(pkg)`, `r1.appColor(pkg)` |

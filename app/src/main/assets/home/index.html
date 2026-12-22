@@ -72,6 +72,9 @@
       if (n.key === entering) w.classList.add('enter');
       $n.appendChild(w);
     });
+    show();
+  }
+  function show() {
     if (sel === 0) scrollTo({ top: 0, behavior: 'smooth' });   // first card: show the clock too
     else $n.children[sel]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -84,16 +87,22 @@
     render();
   }
 
+  // same cards as before: nothing to redraw (this runs every 15 s)
+  let drawn = null;
   function load() {
-    notifs = r1.notifications();
+    const list = r1.notifications(), now = JSON.stringify(list);
+    if (now === drawn && !entering) return;
+    drawn = now; notifs = list;
     if (sel >= notifs.length) sel = notifs.length - 1;
     render();
   }
 
   r1.on('wheel', e => {
     if (!notifs.length) return;
-    sel = sel < 0 ? 0 : Math.max(0, Math.min(notifs.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
-    render();
+    const n = sel < 0 ? 0 : Math.max(0, Math.min(notifs.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
+    // only the highlight moves: rebuilding the cards at every wheel step took ~80 ms with 10 of them
+    const cards = $n.querySelectorAll('.n'); cards[sel]?.classList.remove('sel'); cards[n]?.classList.add('sel');
+    sel = n; show();
   });
   r1.on('button', e => { if (e.type === 'press' && sel >= 0) toggle(); });
   const toTop = () => scrollTo({ top: 0, behavior: 'smooth' });

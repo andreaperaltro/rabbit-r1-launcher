@@ -31,6 +31,12 @@ class ButtonService : AccessibilityService() {
     override fun onServiceConnected() {
         KeyBus.serviceActive = true
         KeyBus.service = this
+        // Android restarts this service by itself after the process dies. If the launcher was in front then,
+        // put it back: otherwise whatever app was open before it (e.g. the browser) stays on the screen.
+        if (getSharedPreferences("state", MODE_PRIVATE).getBoolean("front", false)) h.postDelayed({
+            if (!KeyBus.activityAlive) runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_HOME).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }, 300)
     }
 
     override fun onDestroy() {
@@ -93,6 +99,7 @@ class ButtonService : AccessibilityService() {
 object KeyBus {
     @Volatile var listener: ((KeyEvent) -> Boolean)? = null
     @Volatile var launcherInForeground = false
+    @Volatile var activityAlive = false
     @Volatile var serviceActive = false
     @Volatile var service: ButtonService? = null
 }

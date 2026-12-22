@@ -16,7 +16,13 @@ android {
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        // what goes on the R1: smaller, and Android can compile it (a debug build always runs uncompiled).
+        // Signed with the same local key as the debug build, so one updates the other and keeps all data.
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -24,7 +30,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     packaging {
-        resources { excludes += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md", "META-INF/*.SF", "META-INF/versions/9/OSGI-INF/MANIFEST.MF") }
+        resources { excludes += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md", "META-INF/*.SF", "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+            "org/bouncycastle/pqc/**", "org/bouncycastle/x509/*.properties", "org/bouncycastle/pkix/*.properties") }
     }
 }
 

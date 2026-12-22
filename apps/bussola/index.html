@@ -46,7 +46,7 @@
   const $ = id => document.getElementById(id);
   const RED = '#ff4d4d', Y = getComputedStyle(document.documentElement).getPropertyValue('--g').trim();
   const info = r1.headingInfo();
-  let view = 0, loc = r1.location(), sensorDeg = null, shown = null;
+  let fontsIn = false, view = 0, loc = r1.location(), sensorDeg = null, shown = null;
 
   // ── wheel: compass <-> coordinates
   function setView(n) {
@@ -84,7 +84,8 @@
   let alpha = null, cal = null, drawQ = false;   // cal: { off, t } with heading = off - alpha
   addEventListener('deviceorientation', e => {
     if (e.alpha == null) return; alpha = e.alpha;
-    if (!drawQ) { drawQ = true; requestAnimationFrame(() => { drawQ = false; if (view === 0) draw(); }); }
+    // not oriented yet: the gyroscope changes nothing on screen
+    if (cal && !drawQ) { drawQ = true; requestAnimationFrame(() => { drawQ = false; if (view === 0) draw(); }); }
   });
   const HOLD = 10 * 60;                              // s: after this the drift is too much to show
   const norm = d => ((d % 360) + 360) % 360;
@@ -109,7 +110,10 @@
 
   // ── compass rose: drawn small, rotated, then snapped to solid pixels and scaled up 3x
   const cv = $('rose'), cx = cv.getContext('2d');
+  let roseKey = '';
   function rose(deg, q) {                // q: 1 sure, less = estimated (dimmer), 0 = no direction
+    const key = `${Math.round((deg || 0) * 2)}|${q.toFixed(2)}|${fontsIn}`;        // half a degree: the same pixels
+    if (key === roseKey) return; roseKey = key;
     const W = 120, c = W / 2, live = q > 0;
     const g = Math.round(102 + 153 * q), WH = `rgb(${g},${g},${g})`, RD = q > 0 ? `rgb(255,${Math.round(77 * q)},${Math.round(77 * q)})` : '#7a2a2a';
     cx.clearRect(0, 0, W, W);
@@ -173,6 +177,7 @@
     });
   }
 
+  const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
   function draw() {
     if (view === 1) return rows();
     const h = heading();
@@ -181,18 +186,17 @@
       shown = shown == null ? h.deg : shown + ((((h.deg - shown) % 360) + 540) % 360 - 180) * 0.35;
       rose(shown, h.q);
       const d = Math.round(((shown % 360) + 360) % 360);
-      $('deg').textContent = `${d}° ${card(d)}`;
-      $('src').textContent = h.src;
+      put('deg', `${d}° ${card(d)}`); put('src', h.src);
     } else {
       rose(shown || 0, 0);
-      $('deg').textContent = '--';
-      $('src').textContent = problem() || (info.magnetometer ? 'calibra: muovi l\'R1 a forma di 8' :
+      put('deg', '--');
+      put('src', problem() || (info.magnetometer ? 'calibra: muovi l\'R1 a forma di 8' :
         loc.lat == null ? 'Cerco i satelliti… all\'aperto è molto più veloce.' :
         (loc.acc || 99) > 15 ? `Precisione ±${Math.round(loc.acc)} m: troppo bassa per orientarsi. All'aperto va molto meglio.` :
-        `Cammina in linea retta, con l'R1 davanti a te, per circa ${Math.round(Math.max(8, 4 * loc.acc))} m: così la bussola si orienta (precisione ±${Math.round(loc.acc)} m).`);
+        `Cammina in linea retta, con l'R1 davanti a te, per circa ${Math.round(Math.max(8, 4 * loc.acc))} m: così la bussola si orienta (precisione ±${Math.round(loc.acc)} m).`));
     }
   }
-  document.fonts.ready.then(draw); draw();
+  document.fonts.ready.then(() => { fontsIn = true; draw(); }); draw();
   setInterval(() => { if (loc.lat != null) loc.age = Math.round((Date.now() - loc.time) / 1000); draw(); }, 1000);
 </script>
 </body>

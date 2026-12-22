@@ -97,13 +97,21 @@
   r1.on('notification-removed', () => load());
   r1.on('wheel', e => {
     if (!items.length) return;
-    sel = Math.max(0, Math.min(items.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
-    if (open !== -1) open = sel;
-    render();
+    const was = sel; sel = Math.max(0, Math.min(items.length - 1, sel + (e.dir === 'down' ? 1 : -1)));
+    if (was === sel) return;
+    // only the classes change (no rebuild of the cards)
+    list.children[was]?.querySelector('li').classList.remove('sel', 'open');
+    const li = list.children[sel].querySelector('li'); li.classList.add('sel');
+    if (open !== -1) { open = sel; li.classList.add('open'); }
+    list.children[sel].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 
   document.getElementById('clear').onclick = () => { r1.dismissAllNotifications(); r1.vibrate(30); load(); };
-  setInterval(() => render(), 30000);   // refresh "x min ago"
+  // "x min ago": only the times, and only with the screen on
+  const times = () => list.querySelectorAll('time').forEach((t, i) => { const s = items[i] && ago(items[i].time); if (s && t.textContent !== s) t.textContent = s; });
+  let awake = true;
+  r1.on('pause', () => { awake = false; }); r1.on('resume', () => { awake = true; times(); });
+  setInterval(() => { if (awake) times(); }, 30000);
   load();
 </script>
 </body>

@@ -24,6 +24,7 @@
   #flip { position: absolute; right: 30px; bottom: 24px; width: 64px; height: 64px; display: grid; place-items: center;
     border: 2px solid #f3ead8; border-radius: 10px; background: rgba(0,0,0,.35); }
   #flip:active { background: #f3ead8; } #flip:active .px { background: #000; }
+  #flip .px, #last { transition: transform .2s ease-out; }
   #counter { font-size: 26px; font-weight: 700; padding: 6px 14px; border: 2px solid #f3ead8; border-radius: 10px; }
   #counter small { font-size: 16px; opacity: .7; }
   #big { position: absolute; left: 0; right: 0; top: 42%; text-align: center; font-family: var(--title); font-size: 24px; line-height: 1.5;
@@ -357,7 +358,10 @@ function rollLight() {
 rollLight();
 if (film.preset >= PRESETS.length) film.preset = 0;
 const saveFilm = () => localStorage.film = JSON.stringify(film);
-let retried = false, cams = [], camIdx = 0, stream, busy = false;
+// The cameras are asked for by direction. Listing them means opening one first just to be allowed to read their
+// names (their ids change at every page load): over a second each time. Only if that fails they are listed.
+const BY_FACING = [{ facing: 'environment', label: 'facing back' }, { facing: 'user', label: 'facing front' }];
+let retried = false, cams = BY_FACING, camIdx = 0, stream, busy = false;
 
 function cropFor(vw, vh, aspect) {        // cover-crop the video to the output aspect (w/h)
   const va = vw / vh;
@@ -410,8 +414,15 @@ function loop() {
 // The feed: giving the <video> to WebGL costs ~70 ms of GPU work per frame whatever its size, and a change of
 // look waited in that queue (~140 ms to the screen). So a worker reads the raw frames, shrinks them to the
 // viewfinder size and only those ~0.5 MB go to the GPU. If anything is missing, the loop above does the job.
+// The usual case (I420, a third of the size) runs in a small piece of WebAssembly (tools/shrink.c); anything else in JS.
+const SHRINK = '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';
 const FEED_SRC = `
-let free = [], size = 0, raw;
+let free = [], size = 0, raw, mem, fast;
+try {
+  mem = new WebAssembly.Memory({ initial: 96 });
+  const m = new WebAssembly.Module(Uint8Array.from(atob('${SHRINK}'), c => c.charCodeAt(0)));
+  fast = new WebAssembly.Instance(m, { env: { __linear_memory: mem, memory: mem } }).exports.shrink;
+} catch (e) { fast = null; }
 async function run(readable) {
   const rd = readable.getReader();
   for (;;) {
@@ -423,8 +434,15 @@ async function run(readable) {
       const need = W * H * 3 / 2;
       if (need !== size) { size = need; free = [new ArrayBuffer(need), new ArrayBuffer(need)]; }
       if (!free.length) continue;                        // the page is still busy with the last two: drop this one
-      const n = f.allocationSize(); if (!raw || raw.length !== n) raw = new Uint8Array(n);
+      const n = f.allocationSize(), quick = fast && !nv && k === 3 && W % 16 === 0 && n + need <= mem.buffer.byteLength;
+      if (!raw || raw.length !== n || quick !== (raw.buffer === mem.buffer)) raw = quick ? new Uint8Array(mem.buffer, 0, n) : new Uint8Array(n);
       const L = await f.copyTo(raw), buf = free.pop(), o = new Uint8Array(buf);
+      if (quick) {
+        fast(L[0].offset, L[0].stride, L[1].offset, L[1].stride, L[2].offset, L[2].stride, n, W, H);
+        o.set(new Uint8Array(mem.buffer, n, need));
+        postMessage({ buf, w: W, h: H, full: !!f.colorSpace.fullRange }, [buf]);
+        continue;
+      }
       const d = k > 1 ? 1 : 0, s0 = L[0].stride; let q = 0;
       for (let y = 0; y < H; y++) {
         let a = L[0].offset + y * k * s0, b = a + d * s0;
@@ -494,7 +512,7 @@ async function startCam(isRetry) {
         .sort((a, b) => (/back/.test(a.label) ? -1 : 1));
     }
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-      deviceId: { exact: cams[camIdx].deviceId }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+      ...(cams[camIdx].facing ? { facingMode: { exact: cams[camIdx].facing } } : { deviceId: { exact: cams[camIdx].deviceId } }), width: { ideal: 1920 }, height: { ideal: 1440 } } });
     if (paused) { stream.getTracks().forEach(t => t.stop()); stream = null; return; }   // screen went off meanwhile
     v.srcObject = stream;
     await Promise.race([v.play().catch(() => {}), sleep(2500)]);   // play() may hang: never block the UI
@@ -507,12 +525,15 @@ async function startCam(isRetry) {
     $('err').style.display = 'none';
     startFeed();
   } catch (e) {
+    if (cams === BY_FACING) { cams = []; camIdx = 0; again = true; return; }
     $('err').style.display = 'grid'; $('err').textContent = 'Camera non disponibile: ' + e.message;
   } finally {
     busy = false; lastFrame = performance.now();
     if (again && !paused) { again = false; startCam(); }
+    if (!rollShown) { rollShown = true; setTimeout(uiRoll, 200); }      // after the picture: the photo list is slow
   }
 }
+let rollShown = false;
 // screen off / app hidden: release the camera; screen on: reopen it right away
 let paused = false, again = false, wakeAt = 0, lastFrame = 0, lastTime = -1;
 // position for the photos' EXIF: the GPS is on only while the camera is (setting "Posizione nelle foto")
@@ -569,8 +590,7 @@ function advanceSound() { for (let i = 0; i < 9; i++) noise(.018, .5, 3200 - i *
 // ───────────────────────── UI ─────────────────────────
 const p2 = n => String(n).padStart(2, '0');
 const stamp = () => { const d = new Date(); return `${p2(d.getDate())} ${p2(d.getMonth() + 1)} ${p2(d.getFullYear() % 100)}`; };   // day month year
-// ui = look + roll thumbnail. Changing look only needs uiLook: reading the photo list is slow
-function ui() { uiLook(); uiRoll(); }
+// look and roll thumbnail apart: reading the photo list is slow
 function uiLook() {
   const P = PRESETS[film.preset];
   $('preset').textContent = P.name;
@@ -582,9 +602,9 @@ function uiLook() {
 }
 function uiRoll() {
   const list = r1.photos(FOLDER);
-  if (list.length) { $('last').src = `/photos/${FOLDER}/${list[0]}`; $('last').style.display = 'block'; }
-  else $('last').style.display = 'none';
+  if (list.length) lastIs(list[0]); else $('last').style.display = 'none';
 }
+function lastIs(name) { $('last').src = `/thumbs/${FOLDER}/${name}`; $('last').style.display = 'block'; }
 // the list of looks (cyclic): row i sits at its distance from the current look
 const ROW = 56, FADE = [1, .5, .2];
 const rows = PRESETS.map(P => { const d = document.createElement('div'); d.textContent = P.name; $('pick').appendChild(d); return d; });
@@ -664,15 +684,17 @@ async function shoot() {
     draw(w, h, Math.random() * 100);
     out = document.createElement('canvas');
     const pad = P.instant ? Math.round(w * .06) : 0, padB = P.instant ? Math.round(w * .24) : 0;
-    out.width = w + pad * 2; out.height = h + pad + padB;
+    const rot = turn, side = rot % 180 !== 0, ow = side ? h : w, oh = side ? w : h;      // held sideways: the photo is saved upright
+    out.width = ow + pad * 2; out.height = oh + pad + padB;
     const x = out.getContext('2d');
     x.fillStyle = '#f4f1ea'; x.fillRect(0, 0, out.width, out.height);
-    x.drawImage(canvas, pad, pad);
+    x.save(); x.translate(pad + ow / 2, pad + oh / 2); x.rotate(rot * Math.PI / 180);
+    x.drawImage(canvas, -w / 2, -h / 2); x.restore();
     if (film.date) {
       const fs = Math.round(w * .055);
       x.font = `bold ${fs}px "Courier New", monospace`; x.textAlign = 'right';
       x.shadowColor = '#ff5a00'; x.shadowBlur = fs * .4; x.fillStyle = '#ff9a2e';
-      x.fillText(stamp(), pad + w - fs * 1.2, pad + h - fs * 1.3);
+      x.fillText(stamp(), pad + ow - fs * 1.2, pad + oh - fs * 1.3);
     }
     T.push('captured ' + ms());
   } catch (e) {
@@ -696,7 +718,7 @@ async function shoot() {
     shot.saved = true;
     if (shot.cancelled) { r1.deletePhoto(FOLDER, shot.name); return; }
     advanceSound(); setTimeout(() => r1.vibrate(15), 300);
-    ui();
+    lastIs(shot.name);
   } catch (e) {
     showBig('errore', e.message);
   } finally {
@@ -709,7 +731,7 @@ function cancelLastShot() {
   const s = lastShot;
   if (!s || Date.now() - s.t > 1500) return;
   s.cancelled = true; lastShot = null;
-  if (s.saved) { r1.deletePhoto(FOLDER, s.name); ui(); }
+  if (s.saved) { r1.deletePhoto(FOLDER, s.name); uiRoll(); }
 }
 
 // ───────────────────────── controls ─────────────────────────
@@ -724,6 +746,19 @@ function changePreset(step) {
   redraw();                                          // the new look goes on screen first, alone...
   if (!labelsDue) { labelsDue = true; requestAnimationFrame(() => setTimeout(lookLabels, 0)); }
 }
+// held sideways: the next photos are saved upright, and the two icons turn to show it
+let turn = 0;
+r1.on('turn', e => {
+  turn = e.deg;
+  const a = turn > 180 ? 360 - turn : -turn;
+  $('flip').firstChild.style.transform = $('last').style.transform = a ? `rotate(${a}deg)` : '';
+});
+// shake = a look at random
+r1.on('shake', () => {
+  activity(); if (paused || drag) return;
+  r1.vibrate(40); changePreset(1 + Math.floor(Math.random() * (PRESETS.length - 1)));
+});
+r1.gestures(true);
 // wheel = change film; side button = shoot; button bottom right = flip the camera
 r1.on('wheel', e => changePreset(e.dir === 'down' ? 1 : -1));
 function flipCam() {
@@ -732,7 +767,7 @@ function flipCam() {
   startCam();
 }
 r1.on('button', e => { if (e.type === 'press') shoot(); else if (e.type === 'cancel') cancelLastShot(); });
-$('datebtn').onclick = () => { film.date = !film.date; saveFilm(); ui(); r1.vibrate(15); showBig(film.date ? 'data sì' : 'data no', ''); };
+$('datebtn').onclick = () => { film.date = !film.date; saveFilm(); uiLook(); r1.vibrate(15); showBig(film.date ? 'data sì' : 'data no', ''); };
 $('last').onclick = $('lastHit').onclick = () => r1.open('rullino');
 $('flip').appendChild(r1icon('refresh', 36));
 $('flip').onclick = () => flipCam();
@@ -823,7 +858,7 @@ canvas.addEventListener('pointercancel', e => {
 canvas.style.touchAction = 'none';
 addEventListener('pagehide', () => { stopFeed(); stream && stream.getTracks().forEach(t => t.stop()); });
 
-ui(); showPicker(); startCam(); loop();
+uiLook(); showPicker(); startCam(); loop();
 </script>
 </body>
 </html>

@@ -53,7 +53,7 @@ import javax.security.auth.x500.X500Principal
  *   sheet works, so the photos go straight into the Photos app ("Salva N immagini").
  */
 object PhotoShare {
-    const val IDLE_MS = 30 * 60 * 1000L
+    const val IDLE_MS = 10 * 60 * 1000L
     private const val PREFS = "photo_share"
     @Volatile var http: PhotoServer? = null; private set
     @Volatile var https: PhotoServer? = null; private set
@@ -465,31 +465,9 @@ class PhotoServer(private val ctx: Context, val dir: File, private val token: St
         }
     }
 
-    /** ~480 px JPEG for the grid, cached. Different photos are made in parallel, the same one only once. */
-    private fun thumb(f: File): File {
-        val t = File(ctx.cacheDir, "thumbs/${dir.name}/${f.name}")
-        if (t.isFile && t.lastModified() >= f.lastModified()) return t
-        return synchronized(LOCKS[(f.name.hashCode() and 0x7fffffff) % LOCKS.size]) { makeThumb(f, t) }
-    }
+    private fun thumb(f: File): File = Thumbs.of(ctx, f)
 
-    private fun makeThumb(f: File, t: File): File {
-        if (t.isFile && t.lastModified() >= f.lastModified()) return t
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(f.path, o)
-        var s = 1
-        while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= 480) s *= 2
-        val b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return f
-        t.parentFile?.mkdirs()
-        val tmp = File(t.path + ".tmp")
-        tmp.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
-        b.recycle()
-        return if (tmp.renameTo(t)) t else f
-    }
-
-    private companion object {
-        const val THUMB_THREADS = 4
-        val LOCKS = Array(32) { Any() }       // shared by the http and the https server
-    }
+    private companion object { const val THUMB_THREADS = 4 }
 
     private fun errorPage(title: String, msg: String) = """<!doctype html><html lang=it><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>Rullino · R1</title><style>

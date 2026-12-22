@@ -97,7 +97,8 @@ object GmailWatcher {
     }
     private fun hidden(ctx: Context) = hiddenPrefs(ctx).getStringSet("keys", emptySet())!!
 
-    fun start(ctx: Context) {
+    /** Call it away from the UI thread: the first time it opens the encrypted store. */
+    @Synchronized fun start(ctx: Context) {
         appCtx = ctx.applicationContext
         if (thread != null || !configured(ctx)) return
         val app = ctx.applicationContext

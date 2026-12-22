@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<script src="https://appassets.androidplatform.net/assets/r1.js"></script>
+<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/ui/ui.css">
+<style>
+  :root { --g: #3dff7a; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  header { position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 30px 30px 0; }
+  header h1 { margin: 0; font-family: var(--title); font-size: 24px; line-height: 1.5; color: var(--g); font-weight: normal; }
+  #zero, #cal { font-size: 28px; padding: 4px 10px; }
+  #zero.on { border-color: var(--g); color: var(--g); }
+  #cv { position: absolute; left: 0; top: 80px; width: 480px; height: 480px; image-rendering: pixelated; }
+  #tip { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 28px; line-height: 1; white-space: pre-line; color: var(--dim); }
+</style>
+</head>
+<body>
+<header><h1>Livella</h1><span><button id="cal" class="r1-btn">calibra</button> <button id="zero" class="r1-btn">azzera</button></span></header>
+<canvas id="cv" width="160" height="160"></canvas>
+<div id="tip"></div>
+<script>
+  // Lying flat: a round bubble, two directions. On an edge: the horizon and the angle from it.
+  // "azzera" takes the position of now as level, until the app is closed: kept for good, a zero forgotten on a
+  // leaning shelf would make every later reading wrong.
+  // "calibra" removes the error of the sensor itself: the same place is read twice, the second time turned by half a
+  // turn (on the table; or standing, upside down). What gravity gives changes sign, the sensor's error does not: half
+  // the sum is the error, and the place need not be level. Standing gives the sensor's own error, good for every edge
+  // and for the flat view too, until that one gets its own (which also covers a back that is not quite flat).
+  const $ = id => document.getElementById(id), cx = $('cv').getContext('2d'), W = 160, C = W / 2, DEG = 180 / Math.PI;
+  const G = '#3dff7a', WH = '#fff', DIM = '#666';
+  const zero = { x: 0, y: 0, r: 0 }, cal = { f: null, e: null };       // m/s², taken away from x and y
+  try { const c = JSON.parse(localStorage.livella2 || '{}'); Object.assign(cal, c); } catch (e) {}
+  const edge = q => (q % 360 + 360) % 360;
+  let up = null, flat = true, ok = false, key = '';
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const angles = () => { const n = Math.hypot(up.x, up.y, up.z) || 1, c = cal.f || cal.e || { x: 0, y: 0 }; return { x: Math.asin(clamp((up.x - c.x) / n, -1, 1)) * DEG, y: Math.asin(clamp((up.y - c.y) / n, -1, 1)) * DEG }; };
+  const roll = () => Math.atan2(up.x - (cal.e ? cal.e.x : 0), up.y - (cal.e ? cal.e.y : 0)) * DEG;         // 0 upright, 90 = right edge up
+  const near = r => Math.round(r / 90) * 90;
+  const fmt = d => { const t = Math.abs(d).toFixed(1); return t.replace('.', ',') + '°'; };
+  const isSet = () => flat ? zero.x || zero.y : zero.r;
+
+  function text(t, x, y, px, color, turn = 0) {
+    cx.save(); cx.translate(x, y); cx.rotate(turn / DEG); cx.fillStyle = color;
+    cx.font = `${px}px "Press Start 2P"`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(t, 0, 0); cx.restore();
+  }
+  function ring(r, color, w = 2) { cx.strokeStyle = color; cx.lineWidth = w; cx.beginPath(); cx.arc(C, 66, r, 0, 7); cx.stroke(); }
+  function solid() {                                       // pixel look: every pixel full or empty
+    const im = cx.getImageData(0, 0, W, W), d = im.data;
+    for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 110 ? 0 : 255;
+    cx.putImageData(im, 0, 0);
+  }
+  function level(d) {                                      // green under half a degree, with a tick when it gets there
+    const was = ok; ok = d < (ok ? .8 : .5);
+    if (ok && !was) r1.vibrate(20);
+    return ok ? G : WH;
+  }
+  function draw() {
+    if (!up) return;
+    const n = Math.hypot(up.x, up.y, up.z) || 1, z = Math.abs(up.z) / n;
+    const f = flat ? z > .6 : z > .75;                     // a little stickiness between the two views
+    if (f !== flat) { flat = f; key = ''; ok = false; }
+    $('tip').style.transform = !flat && edge(near(roll())) === 180 ? 'rotate(180deg)' : '';     // readable upside down
+    $('zero').classList.toggle('on', !step && !!isSet());
+    if (step) return guide();
+    if (flat) {
+      const a = angles(), dx = a.x - zero.x, dy = a.y - zero.y, d = Math.hypot(dx, dy);
+      const R = 58, s = Math.min(1, 15 / (d || 1)) * (R - 11) / 15;      // the edge = 15 degrees
+      const bx = Math.round(C + dx * s), by = Math.round(66 - dy * s), k = `f${bx},${by},${fmt(dx)},${fmt(dy)}`;
+      if (k === key) return; key = k;
+      const col = level(d);
+      cx.clearRect(0, 0, W, W);
+      ring(R, WH); ring(12, col); ring(34, DIM, 1);
+      cx.fillStyle = DIM; cx.fillRect(C - R, 66, 2 * R, 1); cx.fillRect(C, 66 - R, 1, 2 * R);
+      cx.fillStyle = col; cx.beginPath(); cx.arc(bx, by, 9, 0, 7); cx.fill();
+      cx.fillStyle = '#000'; cx.fillRect(bx - 5, by - 5, 3, 3);
+      solid();
+      text(`↔${fmt(dx)}`, 42, 146, 8, col); text(`↕${fmt(dy)}`, 118, 146, 8, col);
+      tip(ok ? 'in piano' : 'la bolla va verso il lato più alto');
+    } else {
+      const r = roll(), q = near(r), d = ((r - q - zero.r + 540) % 360) - 180, k = `e${q},${d.toFixed(1)}`;
+      if (k === key) return; key = k;
+      const col = level(Math.abs(d)), t = q;               // up on the screen: the numbers stand that way
+      cx.clearRect(0, 0, W, W);
+      cx.save(); cx.translate(C, C); cx.rotate(t / DEG);
+      cx.fillStyle = DIM; for (const x of [-74, 66]) cx.fillRect(x, -1, 8, 2);          // the R1's own level
+      cx.rotate(d / DEG); cx.fillStyle = col;  cx.fillRect(-62, -1, 124, 3);              // the real horizon
+      cx.restore(); solid();
+      const a = t / DEG, sx = Math.sin(a), cy = Math.cos(a);
+      text(fmt(d), C + sx * 34, C - cy * 34, 16, col, t);
+      tip(ok ? 'dritto' : q === 0 ? 'gira finché la linea è verde' : '');
+    }
+  }
+  // ── calibration
+  let first = null, got = {}, step = 0, busy = false, hold = 0;      // step: 0 off, 1 first reading, 2 second one
+  const tip = t => { if (!step && Date.now() > hold) $('tip').textContent = t; };
+  const say = (t, ms = 0) => { $('tip').textContent = t; hold = Date.now() + ms; if (ms) setTimeout(() => { key = ''; draw(); }, ms + 50); };
+  function setStep(n) {
+    step = n; key = ''; $('cal').textContent = n ? 'ok' : 'calibra'; $('zero').textContent = n ? 'annulla' : 'azzera';
+    $('cal').classList.toggle('on', n > 0);
+    draw(); r1.captureButton(n > 0); r1.captureBack(n > 0);       // the side button is "ok" too: at the second reading the screen may face away
+  }
+  async function read(wait) {                              // after the finger has gone: one second, held still
+    await new Promise(r => setTimeout(r, wait));
+    const a = [], f = flat, q = f ? 0 : edge(near(roll()));
+    for (let i = 0; i < 20; i++) { a.push([up.x, up.y]); await new Promise(r => setTimeout(r, 50)); }
+    const avg = k => a.reduce((s, v) => s + v[k], 0) / a.length, spread = k => Math.max(...a.map(v => v[k])) - Math.min(...a.map(v => v[k]));
+    return { f, q, x: avg(0), y: avg(1), still: f === flat && spread(0) < .07 && spread(1) < .07 };
+  }
+  // standing: every side it is put on is read by itself, in any order, until two opposite ones are there
+  const fresh = () => !flat && !got[edge(near(roll()))] && Math.abs(roll() - near(roll())) < 12;
+  function guide() {                                       // what to do next, drawn: the R1 as it has to be
+    const q = flat ? 0 : near(roll()), two = step === 2, isFlat = two ? first.f : flat;
+    const k = `g${step}${q}${isFlat}`; if (k === key) return; key = k;
+    cx.clearRect(0, 0, W, W); cx.save(); cx.translate(C, C); cx.rotate(q / DEG);      // upright for who looks at it
+    if (!isFlat) { cx.fillStyle = DIM; cx.fillRect(-60, 34, 120, 2); }                // the table
+    cx.save(); if (two) cx.rotate(Math.PI);
+    cx.strokeStyle = WH; cx.lineWidth = 2; cx.strokeRect(-32, -32, 64, 64);
+    cx.strokeStyle = G; cx.strokeRect(-25, -25, 34, 50);                              // screen
+    cx.fillStyle = WH; cx.fillRect(16, -4, 10, 18); cx.fillRect(16, -24, 10, 10);     // wheel, camera
+    cx.fillStyle = G; cx.fillRect(-17, -17, 18, 3); cx.fillRect(-17, -10, 12, 3);     // "text": which way is up
+    cx.restore();
+    if (two) {                                                                        // half a turn
+      cx.strokeStyle = G; cx.beginPath(); cx.arc(0, 0, 52, -2.6, -.5); cx.stroke();
+      cx.fillStyle = G; cx.beginPath(); cx.moveTo(38, -28); cx.lineTo(54, -28); cx.lineTo(49, -14); cx.fill();
+    }
+    cx.restore(); solid();
+  }
+  async function next(auto) {
+    if (!up || busy) return;
+    if (!auto) r1.vibrate(20);
+    if (!step) { setStep(1); return say('1 di 2: appoggialo, lascialo fermo\ne premi ok o il tasto laterale'); }
+    if (step === 2 && !first.f && !fresh()) return say(flat ? 'tienilo in piedi, come nel disegno' : 'ora capovolgilo, sottosopra');
+    const at = step; busy = true; if (!auto) say('fermo…');
+    const v = await read(auto ? 300 : 700); busy = false;
+    if (step !== at) return;                               // cancelled meanwhile
+    if (!v.still) return auto ? 0 : say('si muoveva: appoggialo meglio\ne premi ancora ok');
+    if (step === 1) {
+      first = v; got = v.f ? {} : { [v.q]: v }; setStep(2); r1.vibrate(40);
+      return say(v.f ? '2 di 2: giralo di mezzo giro sul tavolo,\nnello stesso punto, e premi ok' : '2 di 2: ora capovolgilo, sottosopra,\ne lascialo fermo: fa da solo');
+    }
+    if (v.f !== first.f) return say(v.f ? 'tienilo in piedi, come nel disegno' : 'rimettilo in piano sul tavolo');
+    if (!v.f) {
+      got[v.q] = v; first = got[edge(v.q + 180)];
+      if (!first) { first = v; r1.vibrate(40); return say('preso: gira ancora, fino a sottosopra'); }
+    }
+    const c = { x: (first.x + v.x) / 2, y: (first.y + v.y) / 2 }, err = Math.atan(Math.hypot(c.x, c.y) / 9.81) * DEG;
+    if (err > 8) { setStep(0); return say('le due misure non tornano:\nriprova da capo', 8000); }
+    cal[v.f ? 'f' : 'e'] = c;
+    zero.x = zero.y = zero.r = 0;
+    localStorage.livella2 = JSON.stringify(cal); setStep(0); r1.vibrate(200); key = ''; draw();
+    say(`calibrata: il sensore sbagliava di ${fmt(err)}`, 10000);
+  }
+  setInterval(() => { if (step === 2 && !busy && !first.f && fresh()) next(true); }, 200);    // standing: no button to press upside down
+  function cancel() { setStep(0); hold = 0; key = ''; draw(); }
+  $('cal').onclick = () => next();
+  r1.on('button', e => { if (step && e.type === 'press') next(); });
+  r1.on('back', () => { if (step) cancel(); });
+  $('zero').onclick = () => {
+    if (!up) return; r1.vibrate(20);
+    if (step) return cancel();
+    if (isSet()) flat ? (zero.x = zero.y = 0) : (zero.r = 0);
+    else if (flat) { const a = angles(); zero.x = a.x; zero.y = a.y; }
+    else { const r = roll(), q = near(r); zero.r = r - q; }
+    key = ''; draw();
+  };
+  let due = false;
+  r1.on('gravity', e => { up = e; if (!due) { due = true; requestAnimationFrame(() => { due = false; draw(); }); } });
+  document.fonts.load('8px "Press Start 2P"').then(() => { key = ''; draw(); r1.gravity(true); });
+</script>
+</body>
+</html>

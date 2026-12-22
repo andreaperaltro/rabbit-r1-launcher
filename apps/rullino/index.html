@@ -66,7 +66,7 @@
   <img id="qr">
   <div id="url"></div>
   <p>Inquadra il QR con l'iPhone o scrivi l'indirizzo sul Mac (stessa rete Wi-Fi).
-  Il link è sempre lo stesso e resta attivo anche a schermo spento, finché non tocchi «spegni».</p>
+  Il link è sempre lo stesso, funziona anche a schermo spento e si spegne da solo dopo 10 minuti senza uso.</p>
   <div id="bar2"><button id="netoff" class="r1-btn danger">spegni</button><button id="netclose" class="r1-btn primary">ok</button></div>
 </div>
 <div id="sheet"><h2>Condividi</h2><div id="opts"></div></div>
@@ -83,7 +83,7 @@
     if (diff === 1) return 'ieri';
     return d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
   };
-  const src = n => `/photos/${FOLDER}/${n}`;
+  const src = n => `/photos/${FOLDER}/${n}`, small = n => `/thumbs/${FOLDER}/${n}`;   // the grid uses ~480 px copies
   const isFull = () => $('full').style.display === 'block';
   // back closes what is open here (menu, Wi-Fi page, full view) instead of going home
   const syncBack = () => r1.captureBack($('sheet').style.display === 'flex' || $('net').style.display === 'flex' || isFull());
@@ -103,7 +103,7 @@
         grid = document.createElement('div'); grid.className = 'grid'; list.appendChild(grid);
       }
       const img = document.createElement('img');
-      img.src = src(n); img.loading = 'lazy'; img.dataset.i = i;
+      img.loading = 'lazy'; img.decoding = 'async'; img.src = small(n); img.dataset.i = i;
       img.onclick = () => { sel = i; mark(); openFull(); };
       grid.appendChild(img);
     });

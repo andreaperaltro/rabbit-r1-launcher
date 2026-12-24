@@ -98,6 +98,10 @@
         ...fromApps.filter(a => /gmail/i.test(a.name)),
         { icon: 'sparkle', name: 'Gemini', desc: r1.geminiStatus().configured ? 'chiave salvata' : 'aggiungi la chiave gratuita', run: () => r1.open('gemini') },
       ] },
+      { icon: 'camera', name: 'Camera', sum: () => `motore ${r1.camEngine() === 'native' ? 'nativo' : 'attuale (browser)'}`, items: () => [
+        { icon: 'camera', name: 'Motore', desc: r1.camEngine() === 'native' ? 'nativo: si apre e scatta più in fretta, consuma meno' : 'attuale: la camera dentro il browser',
+          run: () => { r1.setCamEngine(r1.camEngine() === 'native' ? 'web' : 'native'); r1.vibrate(15); render(); } },
+      ] },
       { icon: 'archive', name: 'Memoria', sum: memDesc, run: openMemory },
       { icon: 'cog', name: 'Sistema', sum: () => { const b = r1.battery(); return (b.level >= 0 ? `batteria ${b.level}%` : 'batteria —') + ' · info, sviluppo'; }, credits: true, items: () => [
         { icon: 'info-circle', name: 'Info', desc: 'batteria, sistema, rete', run: showInfo },

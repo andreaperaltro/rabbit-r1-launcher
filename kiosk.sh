@@ -3,7 +3,8 @@
 #   ./kiosk.sh on   → hides status bar/notifications, disables home/recents gestures,
 #                     disables the LineageOS home (Launcher3)
 #   ./kiosk.sh off  → restores everything
-# Note: the status bar flags reset when the R1 reboots → run "./kiosk.sh on" again.
+# Note: the status bar flags reset when the R1 reboots → run "./kiosk.sh on" again (until then the
+# launcher hides the status bar itself).
 # (The R1 lacks the "device_admin" feature, so Android's true kiosk mode is unavailable.)
 set -euo pipefail
 source "$(dirname "$0")/_adb.sh"
@@ -15,6 +16,8 @@ case "${1:-on}" in
     adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural >/dev/null 2>&1 || true
     adb shell cmd overlay enable org.lineageos.overlay.customization.navbar.nohint >/dev/null 2>&1 || true
     adb shell cmd statusbar send-disable-flag home recents search notification-peek statusbar-expansion system-icons clock notification-icons
+    # the launcher keeps the (now empty) status bar shown only while this block is on: it is lost at every restart
+    adb shell 'd=/sdcard/Android/data/dev.andrea.r1launcher/files; mkdir -p $d && settings get global boot_count > $d/kiosk-boot'
     adb shell settings put secure lockscreen.disabled 1 2>/dev/null || true
     # left edge: no Android back gesture, the launcher does its own slide-out back
     adb shell settings put secure back_gesture_inset_scale_left 0
@@ -34,6 +37,7 @@ case "${1:-on}" in
     ;;
   off)
     adb shell cmd statusbar send-disable-flag none
+    adb shell rm -f /sdcard/Android/data/dev.andrea.r1launcher/files/kiosk-boot
     adb shell settings delete secure back_gesture_inset_scale_left >/dev/null
     adb shell settings delete secure doze_enabled >/dev/null
     adb shell settings put global stay_on_while_plugged_in 0

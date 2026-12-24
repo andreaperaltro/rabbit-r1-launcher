@@ -371,8 +371,15 @@ function cropFor(vw, vh, aspect) {        // cover-crop the video to the output 
 let hasFrame = false;              // there is a camera frame on the GPU
 // reuse = draw the frame already on the GPU (no upload). With the feed on, the viewfinder uses its small
 // frames; a photo always uploads the full frame from the video
+// the look's values for the shader; the ones that depend on the output size are worked out by who draws
+function lookValues(timeSeed) {
+  const B = PRESETS[film.preset], P = B.mode ? B : tune(B), val = B.mode ? paramOf(B) : 0;
+  return { exp_: P.exp, con: P.con, sat: P.sat, temp: P.temp, tint: P.tint, fade: P.fade, grain: P.grain, gsize: P.gsize,
+    vig: P.vig, hal: P.hal, bw: P.bw, leak: P.leak, sh: P.sh, hi: P.hi, leakPos: light.pos, leakCol: light.col, leakSize: light.size,
+    q2: B.mode ? ctlOf(B, 'q') : 0, mode: B.mode, val, prm: B.mode && B.p ? (val - B.p.min) / (B.p.max - B.p.min) : 0, time: timeSeed };
+}
 function draw(w, h, timeSeed, reuse) {
-  const B = PRESETS[film.preset], P = B.mode ? B : tune(B);
+  const L = lookValues(timeSeed);
   gl.viewport(0, 0, w, h);
   const fromFeed = reuse && feed && feed.ready;
   gl.bindTexture(gl.TEXTURE_2D, fromFeed ? small : texture);
@@ -380,24 +387,25 @@ function draw(w, h, timeSeed, reuse) {
   hasFrame = true;
   gl.uniform4fv(U.crop, cropFor(v.videoWidth, v.videoHeight, w / h));
   gl.uniform1f(U.mirror, isFront() ? 1 : 0);
-  gl.uniform1f(U.time, timeSeed);
+  gl.uniform1f(U.time, L.time);
   gl.uniform2f(U.res, w, h);
   gl.uniform2f(U.texel, 1 / v.videoWidth, 1 / v.videoHeight);
-  gl.uniform1f(U.exp_, P.exp); gl.uniform1f(U.con, P.con); gl.uniform1f(U.sat, P.sat);
-  gl.uniform1f(U.temp, P.temp); gl.uniform1f(U.tint, P.tint); gl.uniform1f(U.fade, P.fade);
-  gl.uniform1f(U.grain, P.grain); gl.uniform1f(U.gsize, P.gsize * w / 480); gl.uniform1f(U.vig, P.vig);
-  gl.uniform1f(U.hal, P.hal); gl.uniform1f(U.bw, P.bw); gl.uniform1f(U.leak, P.leak);
-  gl.uniform3fv(U.sh, P.sh); gl.uniform3fv(U.hi, P.hi);
-  gl.uniform2fv(U.leakPos, light.pos); gl.uniform3fv(U.leakCol, light.col); gl.uniform1f(U.leakSize, light.size);
-  gl.uniform1f(U.q2, B.mode ? ctlOf(B, 'q') : 0);
-  const val = B.mode ? paramOf(B) : 0, k = w / 480;
-  gl.uniform1f(U.mode, B.mode); gl.uniform1f(U.k, k);
-  gl.uniform1f(U.px, Math.max(1, val) * k); gl.uniform1f(U.prm, B.mode && B.p ? (val - B.p.min) / (B.p.max - B.p.min) : 0);
+  gl.uniform1f(U.exp_, L.exp_); gl.uniform1f(U.con, L.con); gl.uniform1f(U.sat, L.sat);
+  gl.uniform1f(U.temp, L.temp); gl.uniform1f(U.tint, L.tint); gl.uniform1f(U.fade, L.fade);
+  gl.uniform1f(U.grain, L.grain); gl.uniform1f(U.gsize, L.gsize * w / 480); gl.uniform1f(U.vig, L.vig);
+  gl.uniform1f(U.hal, L.hal); gl.uniform1f(U.bw, L.bw); gl.uniform1f(U.leak, L.leak);
+  gl.uniform3fv(U.sh, L.sh); gl.uniform3fv(U.hi, L.hi);
+  gl.uniform2fv(U.leakPos, L.leakPos); gl.uniform3fv(U.leakCol, L.leakCol); gl.uniform1f(U.leakSize, L.leakSize);
+  gl.uniform1f(U.q2, L.q2);
+  const k = w / 480;
+  gl.uniform1f(U.mode, L.mode); gl.uniform1f(U.k, k);
+  gl.uniform1f(U.px, Math.max(1, L.val) * k); gl.uniform1f(U.prm, L.prm);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
 // after a change of look or of its controls: show it at once, without waiting for the next camera frame
 function redraw() {
+  if (NATIVE) { r1.camLook(lookValues(0)); return; }
   if (v.readyState >= 2 && !busy && canvas.width === 480) draw(480, 640, performance.now() / 1000, true);
 }
 
@@ -499,6 +507,7 @@ async function stopCam() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; v.srcObject = null; await sleep(700); }
 }
 async function startCam(isRetry) {
+  if (NATIVE) return startNative();
   if (paused) return;
   if (busy) { again = true; return; }   // asked while (re)opening: open once more when done
   if (!isRetry) retried = false;
@@ -514,10 +523,14 @@ async function startCam(isRetry) {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
       ...(cams[camIdx].facing ? { facingMode: { exact: cams[camIdx].facing } } : { deviceId: { exact: cams[camIdx].deviceId } }), width: { ideal: 1920 }, height: { ideal: 1440 } } });
     if (paused) { stream.getTracks().forEach(t => t.stop()); stream = null; return; }   // screen went off meanwhile
+    // waking up sends "resume" more than once: a camera opened meanwhile, or the screen off again, ends this one
+    const mine = stream;
+    const gone = () => paused || stream !== mine || !mine.active;
     v.srcObject = stream;
     await Promise.race([v.play().catch(() => {}), sleep(2500)]);   // play() may hang: never block the UI
     // the camera sometimes opens without sending frames: retry once, more slowly
-    for (let i = 0; i < 20 && v.readyState < 2; i++) await sleep(200);
+    for (let i = 0; i < 80 && v.readyState < 2 && !gone(); i++) await sleep(50);
+    if (gone()) { again = !paused; return; }
     if (v.readyState < 2 && !retried) {
       retried = true; busy = false; await sleep(800); return startCam(true);
     }
@@ -529,7 +542,8 @@ async function startCam(isRetry) {
     $('err').style.display = 'grid'; $('err').textContent = 'Camera non disponibile: ' + e.message;
   } finally {
     busy = false; lastFrame = performance.now();
-    if (again && !paused) { again = false; startCam(); }
+    // asked again while opening: only if that did not give a working camera (before: closed and opened again)
+    if (again && !paused) { again = false; if (!(stream && stream.active)) startCam(); }
     if (!rollShown) { rollShown = true; setTimeout(uiRoll, 200); }      // after the picture: the photo list is slow
   }
 }
@@ -538,12 +552,15 @@ let rollShown = false;
 let paused = false, again = false, wakeAt = 0, lastFrame = 0, lastTime = -1;
 // position for the photos' EXIF: the GPS is on only while the camera is (setting "Posizione nelle foto")
 function geo(on) { if (on && r1.geoPhotos()) r1.locStart(); else r1.locStop(); }
-function pauseCam() {
-  paused = true; again = false; geo(false); stopFeed();
+function pauseCam(idle) {
+  paused = true; again = false; geo(false);
+  // native: the launcher closes the camera with the screen off and reopens it with the screen on by itself
+  if (NATIVE) { camLive = false; if (idle === true) r1.camClose(); return; }
+  stopFeed();
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; v.srcObject = null; }
 }
 function resumeCam() {
-  if (!paused && stream && stream.active) return;
+  if (!paused && (NATIVE ? camLive : stream && stream.active)) return;
   paused = false; wakeAt = Date.now(); startCam(); geo(true);
 }
 geo(true);
@@ -555,7 +572,7 @@ let idleT = 0, idleOff = false;
 function activity() {
   clearTimeout(idleT);
   if (idleOff) { idleOff = false; resumeCam(); }
-  idleT = setTimeout(() => { idleOff = true; pauseCam(); }, IDLE_MS);
+  idleT = setTimeout(() => { idleOff = true; pauseCam(true); }, IDLE_MS);
 }
 ['pointerdown', 'keydown'].forEach(t => addEventListener(t, activity, true));
 r1.on('wheel', activity); r1.on('button', activity);
@@ -564,7 +581,7 @@ r1.on('resume', resumeCam);
 document.addEventListener('visibilitychange', () => document.hidden ? pauseCam() : resumeCam());
 // watchdog: a stream that stops sending frames is reopened
 setInterval(() => {
-  if (paused || busy || document.hidden) return;
+  if (NATIVE || paused || busy || document.hidden) return;     // the native engine watches its camera itself
   const now = performance.now();
   // frames arrive but the per-frame loop was lost (e.g. with a new stream): start it again
   if (rvfc && v.readyState >= 2 && now - loopAt > 1500) { v.cancelVideoFrameCallback(loopId); loop(); }
@@ -666,14 +683,16 @@ const encoder = (() => {
   } catch (e) { return null; }
 })();
 const encodeJpeg = async (c, q) => encoder ? encoder(c, q) : c.toDataURL('image/jpeg', q).split(',')[1];
+let encoding = 0;
 async function shoot() {
   if (paused || Date.now() - wakeAt < 800) return;   // the press that woke the screen is not a shot
-  if (busy || v.readyState < 2 || pending >= MAX_PENDING) return;
+  if (busy || !(NATIVE ? camLive : v.readyState >= 2) || pending >= MAX_PENDING) return;
   busy = true; const T0 = performance.now(), T = [];
   const ms = () => Math.round(performance.now() - T0);
   shutterSound(); r1.vibrate(35);
   $('shutter').classList.remove('go'); void $('shutter').offsetWidth; $('shutter').classList.add('go');
   const P = PRESETS[film.preset];
+  if (NATIVE) return shootNative(P);
   let out, w, h;
   try {
     // full resolution render (3:4), as large as the video allows
@@ -708,11 +727,16 @@ async function shoot() {
   const shot = { name: `IMG_${Date.now()}.jpg`, t: Date.now(), cancelled: false, saved: false };
   const desc = `Pellicola: ${P.name}${isFront() ? ' · camera verso di te' : ''}`;
   lastShot = shot; pending++;
+  // leaving the Camera right after a shot waits until the photo is in the launcher's hands (at most 3 s)
+  let held = true; encoding++; r1.holdPage(true);
+  const release = () => { if (held) { held = false; if (--encoding === 0) r1.holdPage(false); } };
   try {
     const b64 = await encodeJpeg(out, .9);
     T.push('jpeg ' + ms());
     if (shot.cancelled) return;
-    const path = await r1.savePhotoAsync(FOLDER, shot.name, b64, desc);
+    const saving = r1.savePhotoAsync(FOLDER, shot.name, b64, desc);
+    release();                                    // the launcher has the data: it saves it whatever the page does
+    const path = await saving;
     T.push('saved ' + ms());
     if (!path) throw new Error('salvataggio non riuscito');
     shot.saved = true;
@@ -722,6 +746,7 @@ async function shoot() {
   } catch (e) {
     showBig('errore', e.message);
   } finally {
+    release();
     pending--; out.width = out.height = 0;
     console.log('SHOT ' + w + 'x' + h + ' ' + T.join(' ') + (shot.cancelled ? ' (cancelled)' : ''));
   }
@@ -856,9 +881,66 @@ canvas.addEventListener('pointercancel', e => {
   if (dragged(d)) { if (d.P.p) store('p')[d.P.name] = d.start.p; if (d.P.q) store('q')[d.P.name] = d.start.q; redraw(); hideCtl(0); }
 });
 canvas.style.touchAction = 'none';
-addEventListener('pagehide', () => { stopFeed(); stream && stream.getTracks().forEach(t => t.stop()); });
+addEventListener('pagehide', () => { if (NATIVE) r1.camClose(); stopFeed(); stream && stream.getTracks().forEach(t => t.stop()); });
 
-uiLook(); showPicker(); startCam(); loop();
+// ───────────────────────── native engine (Settings → Camera → Motore: nativo) ─────────────────────────
+// The launcher opens the camera and draws the picture under this page, with this page's shader and values:
+// the page turns transparent and keeps the controls. Any problem: back to the camera in the browser, by itself.
+let NATIVE = r1.camEngine() === 'native', camLive = false, camWait = null, camFacing = -1;
+function goNative() {
+  document.documentElement.style.background = document.body.style.background = 'transparent';
+  r1.camShader(FS); redraw();
+}
+r1.on('cam', e => {
+  if (!NATIVE) return;
+  if (e.state === 'live') { if (e.facing !== (isFront() ? 1 : 0)) return; camLive = true; camFacing = e.facing; if (camWait) camWait('live'); }
+  else if (e.state === 'error') { camLive = false; if (camWait) camWait('error ' + e.msg); else toWeb(e.msg); }
+});
+async function startNative() {
+  if (paused || camWait) return;                       // already waiting for the camera
+  busy = true;
+  const f = isFront() ? 1 : 0;
+  if (f !== camFacing) camLive = false;                // turning the camera: wait for the other side
+  r1.camOpen(f);                                       // already open (on waking up, by the launcher): answers at once
+  const res = camLive ? 'live' : await new Promise(ok => { camWait = ok; setTimeout(() => ok('timeout'), 8000); });
+  camWait = null; busy = false;
+  if (res !== 'live') { if (!paused) toWeb(res); return; }
+  $('err').style.display = 'none';
+  if (!rollShown) { rollShown = true; setTimeout(uiRoll, 200); }
+}
+function toWeb(why) {
+  if (!NATIVE) return;
+  console.log('native camera off: ' + why);
+  NATIVE = false; camLive = false; busy = false;
+  r1.camHide();
+  document.documentElement.style.background = document.body.style.background = '';
+  startCam(); loop();
+}
+async function shootNative(P) {
+  const T0 = performance.now();
+  const shot = { name: `IMG_${Date.now()}.jpg`, t: Date.now(), cancelled: false, saved: false };
+  const desc = `Pellicola: ${P.name}${isFront() ? ' · camera verso di te' : ''}`;
+  lastShot = shot; pending++;
+  const L = lookValues(Math.random() * 100);
+  rollLight(); redraw();                               // next photo: a different light
+  busy = false;
+  try {
+    const path = await r1.camShoot(L, { rot: turn, instant: !!P.instant, date: film.date ? stamp() : '', folder: FOLDER, name: shot.name, desc });
+    if (!path) throw new Error('salvataggio non riuscito');
+    shot.saved = true;
+    if (shot.cancelled) { r1.deletePhoto(FOLDER, shot.name); return; }
+    advanceSound(); setTimeout(() => r1.vibrate(15), 300);
+    lastIs(shot.name);
+  } catch (e) {
+    showBig('errore', e.message);
+  } finally {
+    pending--;
+    console.log('SHOT native saved ' + Math.round(performance.now() - T0) + (shot.cancelled ? ' (cancelled)' : ''));
+  }
+}
+
+if (NATIVE) goNative();
+uiLook(); showPicker(); startCam(); if (!NATIVE) loop();
 </script>
 </body>
 </html>

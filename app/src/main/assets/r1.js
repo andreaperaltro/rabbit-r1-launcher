@@ -105,6 +105,18 @@
       return new Promise(res => { const id = 's' + (++saveSeq); saving[id] = res; N.savePhotoAsync(folder, name, base64, description || '', id); });
     },
     sharePhoto(folder, name) { N && N.sharePhoto(folder, name); },
+    // Camera drawn by the launcher under the page (Settings → Camera → Motore). r1.on('cam', e => e.state: 'live' | 'error')
+    camEngine() { return N && N.camEngine ? N.camEngine() : 'web'; },
+    setCamEngine(v) { N && N.setCamEngine && N.setCamEngine(v); },
+    camShader(fs) { N.camShader(fs); },
+    camOpen(facing) { N.camOpen(facing); },
+    camClose() { N.camClose(); },
+    camHide() { N.camHide(); },
+    camLook(values) { N.camLook(JSON.stringify(values)); },
+    // a photo drawn and saved by the launcher: resolves with the saved path ('' = failed)
+    camShoot(values, opts) {
+      return new Promise(res => { const id = 's' + (++saveSeq); saving[id] = res; N.camShoot(JSON.stringify(values), JSON.stringify(opts), id); });
+    },
     // Memoria
     freeSpace() { return N && N.freeSpace ? JSON.parse(N.freeSpace()) : null; },
     storageInfo() { return N && N.storageInfo ? JSON.parse(N.storageInfo()) : null; },
@@ -117,6 +129,7 @@
     wifiUpdateStart() { return N && N.wifiUpdateStart ? N.wifiUpdateStart() : 'non disponibile'; },
     wifiUpdateStop() { N && N.wifiUpdateStop && N.wifiUpdateStop(); },
     captureBack(on) { N && N.captureBack && N.captureBack(!!on); },
+    holdPage(on) { N && N.holdPage && N.holdPage(!!on); },
     captureButton(on) { N && N.captureButton && N.captureButton(!!on); },
     shareTargets() { return N && N.shareTargets ? JSON.parse(N.shareTargets()) : []; },
     sharePhotoTo(folder, name, pkg, cls) { N && N.sharePhotoTo(folder, name, pkg, cls); },

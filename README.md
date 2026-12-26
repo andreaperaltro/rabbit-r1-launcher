@@ -149,9 +149,6 @@ Measured on one R1, 5 times each, same scene and light:
 | New look drawn after the change | 40–50 ms to the screen | ~5 ms to the GPU |
 | Photo captured / saved | ~0.16 s / ~0.65 s | ~0.13 s / ~0.5 s (in the background) |
 
-Not checked yet on the native engine: the front camera's mirroring by eye, and the side button pressed with
-the screen off.
-
 | # | Look | English | Type | ↔ swipe | ↕ swipe | Random light leak |
 |---|---|---|---|---|---|---|
 | 1 | Calda 400 | Warm 400 | film | warmth | contrast |  |

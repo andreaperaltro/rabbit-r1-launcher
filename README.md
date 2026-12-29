@@ -19,7 +19,7 @@ the R1's scroll wheel, side button and rotating camera, with a UI designed in Fi
 |---|---|
 | ![](docs/screens/camera-list.png) | ![](docs/screens/camera-drag.png) |
 
-Camera, all 21 looks (order of the wheel; full table in [Camera looks](#camera-looks)):
+Camera, the looks (order of the wheel, Dolce vita not pictured yet; full table in [Camera looks](#camera-looks)):
 
 | Calda 400 | Diapositiva | Bianco e nero | Scaduta | Istantanea | Cinema notte | Estate 90 |
 |---|---|---|---|---|---|---|
@@ -55,7 +55,7 @@ Screenshots use the built-in demo data, not real notifications.
   drops from the top (swipe it up to send it away). Swipe a card left to delete it (short swipe: X button,
   long swipe: gone). Gmail cards disappear when the mail is read, archived or deleted elsewhere (only the
   read state is checked; nothing changes in Gmail); ChatGPT cards expire after 2 hours.
-- **Camera**: 21 film looks rendered in an OpenGL shader (warm 400, slide, B&W, expired, instant with
+- **Camera**: 22 film looks rendered in an OpenGL shader (warm 400, slide, B&W, expired, instant with
   frame, night cinema, pixel, handheld console, CRT, VHS, thermal, green phosphor, 4-colour…:
   full list in [Camera looks](#camera-looks)),
   two controls per look, live while you drag (horizontal and vertical: grain, contrast, warmth, pixel size, threshold…),
@@ -110,7 +110,7 @@ Screenshots use the built-in demo data, not real notifications.
 
 ### Camera looks
 
-All 21 looks, in the order of the wheel. Controls:
+All 22 looks, in the order of the wheel. Controls:
 
 | Control | What it does |
 |---|---|
@@ -121,6 +121,7 @@ All 21 looks, in the order of the wheel. Controls:
 | Bottom left / bottom right | opens the Rullino / flips the camera |
 | DATA (top right) | orange date stamp on the photo, on or off |
 
+Dolce vita draws its halo first on a small copy (120×160), so it shoots about as fast as the others.
 Photos always use the full frame (1440×1920). Looks with a light leak get a
 different random one (position, colour, size) for every photo.
 
@@ -130,7 +131,7 @@ The Camera page keeps all the controls and text in both; only who opens the came
 
 - **Native** (default): Camera2 → SurfaceTexture → OpenGL in the launcher (`NativeCam.kt`), on a view under the
   page, which turns transparent. The page sends its own fragment shader once and the look's values at every
-  change, so the 21 looks are the same code in both engines. The camera starts opening as soon as the Camera
+  change, so the 22 looks are the same code in both engines. The camera starts opening as soon as the Camera
   page starts loading, closes with the screen off and reopens by itself with the screen on. Photos are drawn
   at 1440×1920 with the same shader and saved by the launcher, without passing the image through JavaScript.
   If anything goes wrong, the page goes back to the browser engine by itself.
@@ -154,24 +155,25 @@ Measured on one R1, 5 times each, same scene and light:
 | 1 | Calda 400 | Warm 400 | film | warmth | contrast |  |
 | 2 | Diapositiva | Slide film | film | colour | contrast |  |
 | 3 | Bianco e nero | Black & white | film | grain | contrast |  |
-| 4 | Scaduta | Expired film | film | light leak | contrast | yes |
-| 5 | Istantanea | Instant (white frame) | film | warmth | exposure |  |
-| 6 | Cinema notte | Night cinema | film | halation | contrast |  |
-| 7 | Estate 90 | Summer '90 (disposable, orange date) | film | light leak | contrast | yes |
-| 8 | Petrolio | Teal & orange | film | warmth | contrast |  |
-| 9 | Seppia | Sepia print | film | grain | contrast |  |
-| 10 | Cross | Cross-processed | film | colour | contrast |  |
-| 11 | Notte 3200 | Pushed 3200 | film | grain | exposure |  |
-| 12 | Giocattolo | Toy camera | film | light leak | vignette | yes |
-| 13 | Pastello | Pastel | film | fade | exposure |  |
-| 14 | Pixel | Pixel blocks | pixel/retro | pixel size | colours |  |
-| 15 | Pixel B/N | 1-bit dither | pixel/retro | pixel size | threshold |  |
-| 16 | Palmare | Handheld console (4 greens) | pixel/retro | pixel size | threshold |  |
-| 17 | Tubo catodico | CRT | pixel/retro | scanlines | curvature |  |
-| 18 | Videocassetta | VHS | pixel/retro | colour bleed | noise |  |
-| 19 | Termica | Thermal | pixel/retro | threshold | contrast |  |
-| 20 | Fosfori verdi | Green phosphor monitor | pixel/retro | scanlines | contrast |  |
-| 21 | 4 colori | 4 colours (black, cyan, magenta, white) | pixel/retro | pixel size | threshold |  |
+| 4 | Dolce vita | 1960s black & white, soft halo | film | halo | contrast |  |
+| 5 | Scaduta | Expired film | film | light leak | contrast | yes |
+| 6 | Istantanea | Instant (white frame) | film | warmth | exposure |  |
+| 7 | Cinema notte | Night cinema | film | halation | contrast |  |
+| 8 | Estate 90 | Summer '90 (disposable, orange date) | film | light leak | contrast | yes |
+| 9 | Petrolio | Teal & orange | film | warmth | contrast |  |
+| 10 | Seppia | Sepia print | film | grain | contrast |  |
+| 11 | Cross | Cross-processed | film | colour | contrast |  |
+| 12 | Notte 3200 | Pushed 3200 | film | grain | exposure |  |
+| 13 | Giocattolo | Toy camera | film | light leak | vignette | yes |
+| 14 | Pastello | Pastel | film | fade | exposure |  |
+| 15 | Pixel | Pixel blocks | pixel/retro | pixel size | colours |  |
+| 16 | Pixel B/N | 1-bit dither | pixel/retro | pixel size | threshold |  |
+| 17 | Palmare | Handheld console (4 greens) | pixel/retro | pixel size | threshold |  |
+| 18 | Tubo catodico | CRT | pixel/retro | scanlines | curvature |  |
+| 19 | Videocassetta | VHS | pixel/retro | colour bleed | noise |  |
+| 20 | Termica | Thermal | pixel/retro | threshold | contrast |  |
+| 21 | Fosfori verdi | Green phosphor monitor | pixel/retro | scanlines | contrast |  |
+| 22 | 4 colori | 4 colours (black, cyan, magenta, white) | pixel/retro | pixel size | threshold |  |
 
 ## Hardware mapping
 

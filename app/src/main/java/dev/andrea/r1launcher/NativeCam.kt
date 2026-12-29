@@ -275,6 +275,7 @@ class NativeCam(
         private val stm = FloatArray(16)
         private val u = HashMap<String, Int>()
         private var fbo = 0; private var fboTex = 0
+        private var softFbo = 0; private var softTex = 0
         private var pixels: ByteBuffer? = null
         private val t0 = now()
         private var w = 0; private var h = 0
@@ -289,7 +290,7 @@ class NativeCam(
             G.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, G.GL_TEXTURE_WRAP_S, G.GL_CLAMP_TO_EDGE)
             G.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
             st.attachToGLContext(tex); attached = true
-            built = null; prog = 0; fbo = 0; u.clear()
+            built = null; prog = 0; fbo = 0; softFbo = 0; u.clear()
         }
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) { w = width; h = height }
 
@@ -299,7 +300,7 @@ class NativeCam(
             runCatching { st.updateTexImage() }; st.getTransformMatrix(stm)
             if (prog == 0 || firstAt == 0L) { G.glClearColor(0f, 0f, 0f, 1f); G.glClear(G.GL_COLOR_BUFFER_BIT); return }
             G.glBindFramebuffer(G.GL_FRAMEBUFFER, 0)
-            draw(vals, w, h, (now() - t0) / 1000f, false)
+            draw(vals, w, h, (now() - t0) / 1000f, false, 0)
             val la = lookAt; if (la != 0L) { lookAt = 0; Log.i(TAG, "T look-drawn ${now() - la}") }
             while (true) { val s = shots.poll() ?: break; photo(s) }
         }
@@ -318,7 +319,7 @@ class NativeCam(
         }
 
         /** Same uniforms as draw() in the page; the ones that depend on the size are worked out here. */
-        private fun draw(v: Map<String, FloatArray>, w: Int, h: Int, time: Float, flip: Boolean) {
+        private fun draw(v: Map<String, FloatArray>, w: Int, h: Int, time: Float, flip: Boolean, target: Int) {
             G.glViewport(0, 0, w, h); G.glUseProgram(prog)
             G.glActiveTexture(G.GL_TEXTURE0); G.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
             G.glUniform1i(loc("tex"), 0)
@@ -340,7 +341,32 @@ class NativeCam(
             G.glUniform1f(loc("flip"), if (flip) -1f else 1f)
             val p = G.glGetAttribLocation(prog, "p"); G.glEnableVertexAttribArray(p)
             G.glVertexAttribPointer(p, 2, G.GL_FLOAT, false, 0, QUAD)
+            // looks with a glow: the halo first, 120×160, then read once per pixel
+            G.glUniform1i(loc("soft"), 1); G.glActiveTexture(G.GL_TEXTURE1); G.glBindTexture(G.GL_TEXTURE_2D, 0)
+            if ((v["glow"]?.get(0) ?: 0f) > 0f) {
+                if (softFbo == 0) {
+                    val (t, f) = target(SOFT_W, SOFT_H); softTex = t; softFbo = f
+                    G.glBindTexture(G.GL_TEXTURE_2D, 0)
+                }
+                G.glBindFramebuffer(G.GL_FRAMEBUFFER, softFbo); G.glViewport(0, 0, SOFT_W, SOFT_H)
+                G.glUniform1f(loc("pre"), 1f); G.glDrawArrays(G.GL_TRIANGLE_STRIP, 0, 4)
+                G.glBindFramebuffer(G.GL_FRAMEBUFFER, target); G.glViewport(0, 0, w, h)
+                G.glBindTexture(G.GL_TEXTURE_2D, softTex)
+            }
+            G.glActiveTexture(G.GL_TEXTURE0); G.glUniform1f(loc("pre"), 0f)
             G.glDrawArrays(G.GL_TRIANGLE_STRIP, 0, 4)
+        }
+
+        /** A texture to draw on: (texture, framebuffer). */
+        private fun target(w: Int, h: Int): Pair<Int, Int> {
+            val a = IntArray(1)
+            G.glGenTextures(1, a, 0); val t = a[0]; G.glBindTexture(G.GL_TEXTURE_2D, t)
+            G.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA, w, h, 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, null)
+            G.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR); G.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
+            G.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_S, G.GL_CLAMP_TO_EDGE); G.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
+            G.glGenFramebuffers(1, a, 0); val f = a[0]; G.glBindFramebuffer(G.GL_FRAMEBUFFER, f)
+            G.glFramebufferTexture2D(G.GL_FRAMEBUFFER, G.GL_COLOR_ATTACHMENT0, G.GL_TEXTURE_2D, t, 0)
+            return t to f
         }
 
         /** The photo: the same shader at 1440×1920 from the frame on the GPU, read back; framing and JPEG aside. */
@@ -355,7 +381,7 @@ class NativeCam(
                 if (pixels == null) pixels = ByteBuffer.allocateDirect(pw * ph * 4).order(ByteOrder.nativeOrder())
             }
             G.glBindFramebuffer(G.GL_FRAMEBUFFER, fbo)
-            draw(s.vals, pw, ph, s.vals["time"]?.get(0) ?: 0f, false)
+            draw(s.vals, pw, ph, s.vals["time"]?.get(0) ?: 0f, false, fbo)
             val px = pixels!!.apply { rewind() }
             G.glReadPixels(0, 0, pw, ph, G.GL_RGBA, G.GL_UNSIGNED_BYTE, px)
             G.glBindFramebuffer(G.GL_FRAMEBUFFER, 0)
@@ -418,6 +444,7 @@ class NativeCam(
 
     companion object {
         const val TAG = "R1Cam"
+        const val SOFT_W = 120; const val SOFT_H = 160
         val FPS = Range(5, 30)                                  // up to 30; fewer only when the light needs a longer exposure
         const val W_IN = 1920; const val H_IN = 1440           // the camera's buffer, as the sensor gives it (landscape)
         // the system already mirrors the front camera's picture (like a mirror): the page's mirror is not added on top

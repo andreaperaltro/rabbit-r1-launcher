@@ -99,6 +99,7 @@
 // exp: exposure (stops) · con: contrast · sat: saturation · temp: warm(+)/cool(-) · tint: magenta(+)/green(-)
 // fade: lifted blacks · sh/hi: shadow/highlight color tint · grain · gsize: grain size
 // vig: vignette · hal: halation (red glow around lights) · bw: black & white · leak: light leak
+// glow: soft-focus halo in the tone of the light (also bends black & white towards red: luminous skin)
 // date: orange date stamp · instant: white frame
 const PRESETS = [
   { name: 'Calda 400', desc: 'negativo morbido, pelle calda',
@@ -110,6 +111,9 @@ const PRESETS = [
   { name: 'Bianco e nero', desc: 'contrasto forte, grana grossa',
     exp: .05, con: 1.35, sat: 0, temp: 0, tint: 0, fade: .03, sh: [0, 0, 0], hi: [0, 0, 0],
     grain: .16, gsize: 1.9, vig: .5, hal: 0, bw: 1, leak: 0 , p: { label: 'grana', key: 'grain' }, q: { label: 'contrasto', key: 'con' } },
+  { name: 'Dolce vita', desc: 'anni 60, alone morbido, neri pieni',
+    exp: .12, con: 1.42, sat: 0, temp: 0, tint: 0, fade: 0, sh: [0, 0, 0], hi: [0, 0, 0],
+    grain: .08, gsize: 1.3, vig: .4, hal: 0, glow: .5, bw: 1, leak: 0 , p: { label: 'alone', key: 'glow' }, q: { label: 'contrasto', key: 'con' } },
   { name: 'Scaduta', desc: 'pellicola dimenticata in un cassetto',
     exp: .2, con: .82, sat: .75, temp: .25, tint: .35, fade: .13, sh: [.0, .05, .06], hi: [.09, .0, .04],
     grain: .12, gsize: 1.7, vig: .55, hal: .1, bw: 0, leak: .55 , p: { label: 'luce', key: 'leak' }, q: { label: 'contrasto', key: 'con' } },
@@ -151,10 +155,10 @@ const PRESETS = [
   { name: '4 colori', desc: 'nero, ciano, magenta, bianco', mode: 8, p: { label: 'pixel', min: 3, max: 24, step: 3, def: 6 }, q: { label: 'soglia', min: -5, max: 5, step: 1, def: 0 } },
 ];
 const NEUTRAL = { exp: 0, con: 1, sat: 1, temp: 0, tint: 0, fade: 0, sh: [0, 0, 0], hi: [0, 0, 0],
-  grain: 0, gsize: 1, vig: 0, hal: 0, bw: 0, leak: 0, mode: 0 };
+  grain: 0, gsize: 1, vig: 0, hal: 0, glow: 0, bw: 0, leak: 0, mode: 0 };
 // analog controls: steps -5..+5 around the look as designed (0 = as designed)
 const STEP = { con: .06, exp: .12, temp: .15, sat: .1 };            // added per step
-const SCALE = ['grain', 'leak', 'hal', 'fade', 'vig'];              // multiplied: +5 = double, -5 = none
+const SCALE = ['grain', 'leak', 'hal', 'glow', 'fade', 'vig'];      // multiplied: +5 = double, -5 = none
 PRESETS.forEach((P, i) => {
   P = PRESETS[i] = Object.assign({}, NEUTRAL, P);
   [P.p, P.q].forEach(c => { if (c && c.key) Object.assign(c, { min: -5, max: 5, step: 1, def: 0 }); });
@@ -168,6 +172,7 @@ function tune(P) {
     if (SCALE.includes(c.key)) T[c.key] = P[c.key] * (1 + v / 5);
     else T[c.key] = P[c.key] + v * STEP[c.key];
   });
+  if (P.glow > 0) T.glow = Math.max(.001, T.glow);                   // no halo, but still this look's tones
   if (P.leak > 0) T.leak *= light.amt;                               // every shot its own light
   return T;
 }
@@ -180,10 +185,18 @@ const FS = `precision mediump float;
 varying vec2 uv;
 uniform sampler2D tex; uniform vec4 crop; uniform float mirror, time;
 uniform vec2 res, texel;
-uniform float exp_, con, sat, temp, tint, fade, grain, gsize, vig, hal, bw, leak;
+uniform sampler2D soft; uniform float pre;                // soft = the light around each point, drawn small first (pre = 1)
+uniform float exp_, con, sat, temp, tint, fade, grain, gsize, vig, hal, glow, bw, leak;
 uniform vec3 sh, hi; uniform vec2 leakPos; uniform vec3 leakCol; uniform float leakSize;
 uniform float mode, px, prm, k, q2;     // q2 = second control (raw value)     // retro looks: px = block / line size (output px), prm = 0..1, k = output px per screen px
 float hash(vec2 p){ p = fract(p*vec2(443.897,441.423)); p += dot(p, p.yx+19.19); return fract((p.x+p.y)*p.x); }
+// the same in high precision: on the R1 the one above runs out of digits at photo size and stops being random
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define HP highp
+#else
+#define HP mediump
+#endif
+float hashHp(HP vec2 p){ HP vec3 a = fract(p.xyx*.1031); a += dot(a, a.yzx+33.33); return fract((a.x+a.y)*a.z); }
 float luma(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
 vec3 fetch(vec2 t){ return texture2D(tex, t).rgb; }
 vec3 cam(vec2 u){ if (mirror > .5) u.x = 1.-u.x; return fetch(crop.xy + vec2(u.x, 1.-u.y) * crop.zw); }
@@ -254,6 +267,15 @@ void main(){
   if (mode > .5) { gl_FragColor = vec4(clamp(retro(), 0., 1.), 1.); return; }
   vec2 u = uv; if (mirror > .5) u.x = 1.-u.x;
   vec2 t = crop.xy + vec2(u.x, 1.-u.y) * crop.zw;
+  if (pre > .5) {                                        // soft focus: 24 points on a spiral around this one
+    float g = 0., a = 0.;
+    for (int i = 0; i < 24; i++) {
+      vec3 b = fetch(t + vec2(cos(a), sin(a)) * texel * sqrt((float(i) + .5) / 24.) * 72.);
+      g += smoothstep(.4, 1., dot(b, vec3(.5,.42,.08)) * exp2(exp_));
+      a += 2.39996;
+    }
+    gl_FragColor = vec4(vec3(g / 24.), 1.); return;
+  }
   vec3 c = fetch(t);
   // halation: glow around bright areas
   if (hal > 0.) {
@@ -265,13 +287,18 @@ void main(){
     }
     c += vec3(1., .32, .12) * luma(g) * hal * .9;
   }
+  float halo = glow > 0. ? texture2D(soft, uv).r : 0.;
   c *= exp2(exp_);
   c.r *= 1. + temp*.09; c.b *= 1. - temp*.11; c.g *= 1. - tint*.06;
   float l = luma(c);
-  if (bw > .5) { l = dot(c, vec3(.45,.45,.10)); c = vec3(l); }
+  if (bw > .5) { l = dot(c, glow > 0. ? vec3(.5,.42,.08) : vec3(.45,.45,.10)); c = vec3(l); }
   c = mix(vec3(l), c, sat);
   c = clamp((c - .5) * con + .5, 0., 1.);
   c = mix(c, c*c*(3.-2.*c), .35);                       // filmic S-curve
+  if (glow > 0.) {                                       // after the contrast: blacks away from the light stay full
+    c -= .1 * c*c*c;                                     // whites keep their detail, the halo lights them again
+    c = 1. - (1.-c) * (1. - halo*glow);
+  }
   l = luma(c);
   c += sh * (1.-l)*(1.-l) * 2. + hi * l*l * 1.5;        // split toning
   c = fade + c * (1. - fade*1.4);                       // lifted blacks, soft whites
@@ -281,7 +308,8 @@ void main(){
     float lk = smoothstep(leakSize, 0., distance(uv * vec2(1., 1.33), leakPos));
     c = 1. - (1.-c) * (1. - leakCol * lk * leak);
   }
-  float n = hash(floor(gl_FragCoord.xy / gsize) + fract(time)*91.7) - .5;
+  vec2 cellN = floor(gl_FragCoord.xy / gsize);
+  float n = (glow > 0. ? hashHp(cellN + floor(fract(time)*91.7)*17.) : hash(cellN + fract(time)*91.7)) - .5;
   c += n * grain * (1.1 - .6*l);
   gl_FragColor = vec4(clamp(c, 0., 1.), 1.);
 }`;
@@ -299,7 +327,7 @@ const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 const U = {}; ['tex','crop','mirror','time','res','texel','exp_','con','sat','temp','tint','fade','grain','gsize',
-  'vig','hal','bw','leak','sh','hi','leakPos','leakCol','leakSize','mode','px','prm','k','q2'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+  'vig','hal','glow','bw','leak','sh','hi','leakPos','leakCol','leakSize','mode','px','prm','k','q2','soft','pre'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
 
 // second small program: the three planes of a raw camera frame (Y, U, V) -> one RGB texture for the viewfinder
 const prog2 = gl.createProgram();
@@ -318,7 +346,7 @@ const planes = [newTex(), newTex(), newTex()], small = newTex(), fbo = gl.create
 gl.useProgram(prog2); ['ty', 'tu', 'tv'].forEach((n, i) => gl.uniform1i(gl.getUniformLocation(prog2, n), i));
 const uFull = gl.getUniformLocation(prog2, 'full');
 gl.useProgram(prog); gl.bindTexture(gl.TEXTURE_2D, texture);
-let smallW = 0, smallH = 0;
+let smallW = 0, smallH = 0, softTex, softFbo;
 function uploadSmall(m) {
   gl.useProgram(prog2); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   const cw = m.w >> 1, ch = m.h >> 1, n = m.w * m.h;
@@ -356,8 +384,11 @@ function rollLight() {
     col: LIGHTS[Math.floor(Math.random() * LIGHTS.length)], size: .5 + Math.random() * .45, amt: .6 + Math.random() * .7 };
 }
 rollLight();
-if (film.preset >= PRESETS.length) film.preset = 0;
-const saveFilm = () => localStorage.film = JSON.stringify(film);
+// the look is found by name (its number changes when a look is added); saved before the names: Dolce vita came in at 3
+if (film.look) film.preset = PRESETS.findIndex(P => P.name === film.look);
+else if (film.preset >= 3) film.preset++;
+if (!PRESETS[film.preset]) film.preset = 0;
+const saveFilm = () => { film.look = PRESETS[film.preset].name; localStorage.film = JSON.stringify(film); };
 // The cameras are asked for by direction. Listing them means opening one first just to be allowed to read their
 // names (their ids change at every page load): over a second each time. Only if that fails they are listed.
 const BY_FACING = [{ facing: 'environment', label: 'facing back' }, { facing: 'user', label: 'facing front' }];
@@ -375,7 +406,7 @@ let hasFrame = false;              // there is a camera frame on the GPU
 function lookValues(timeSeed) {
   const B = PRESETS[film.preset], P = B.mode ? B : tune(B), val = B.mode ? paramOf(B) : 0;
   return { exp_: P.exp, con: P.con, sat: P.sat, temp: P.temp, tint: P.tint, fade: P.fade, grain: P.grain, gsize: P.gsize,
-    vig: P.vig, hal: P.hal, bw: P.bw, leak: P.leak, sh: P.sh, hi: P.hi, leakPos: light.pos, leakCol: light.col, leakSize: light.size,
+    vig: P.vig, hal: P.hal, glow: P.glow, bw: P.bw, leak: P.leak, sh: P.sh, hi: P.hi, leakPos: light.pos, leakCol: light.col, leakSize: light.size,
     q2: B.mode ? ctlOf(B, 'q') : 0, mode: B.mode, val, prm: B.mode && B.p ? (val - B.p.min) / (B.p.max - B.p.min) : 0, time: timeSeed };
 }
 function draw(w, h, timeSeed, reuse) {
@@ -393,13 +424,28 @@ function draw(w, h, timeSeed, reuse) {
   gl.uniform1f(U.exp_, L.exp_); gl.uniform1f(U.con, L.con); gl.uniform1f(U.sat, L.sat);
   gl.uniform1f(U.temp, L.temp); gl.uniform1f(U.tint, L.tint); gl.uniform1f(U.fade, L.fade);
   gl.uniform1f(U.grain, L.grain); gl.uniform1f(U.gsize, L.gsize * w / 480); gl.uniform1f(U.vig, L.vig);
-  gl.uniform1f(U.hal, L.hal); gl.uniform1f(U.bw, L.bw); gl.uniform1f(U.leak, L.leak);
+  gl.uniform1f(U.hal, L.hal); gl.uniform1f(U.glow, L.glow); gl.uniform1f(U.bw, L.bw); gl.uniform1f(U.leak, L.leak);
   gl.uniform3fv(U.sh, L.sh); gl.uniform3fv(U.hi, L.hi);
   gl.uniform2fv(U.leakPos, L.leakPos); gl.uniform3fv(U.leakCol, L.leakCol); gl.uniform1f(U.leakSize, L.leakSize);
   gl.uniform1f(U.q2, L.q2);
   const k = w / 480;
   gl.uniform1f(U.mode, L.mode); gl.uniform1f(U.k, k);
   gl.uniform1f(U.px, Math.max(1, L.val) * k); gl.uniform1f(U.prm, L.prm);
+  // the halo first, 120×160: one more reading per pixel instead of many
+  gl.uniform1i(U.soft, 1);
+  gl.activeTexture(gl.TEXTURE1);
+  if (L.glow > 0) {
+    if (!softTex) {
+      softTex = newTex(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 120, 160, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      softFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, softFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, softTex, 0);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, planes[1]);            // not the one being drawn
+    gl.bindFramebuffer(gl.FRAMEBUFFER, softFbo); gl.viewport(0, 0, 120, 160); gl.uniform1f(U.pre, 1);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.bindTexture(gl.TEXTURE_2D, softTex);
+  }
+  gl.activeTexture(gl.TEXTURE0); gl.uniform1f(U.pre, 0);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 

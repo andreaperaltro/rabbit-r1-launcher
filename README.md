@@ -19,7 +19,7 @@ the R1's scroll wheel, side button and rotating camera, with a UI designed in Fi
 |---|---|
 | ![](docs/screens/camera-list.png) | ![](docs/screens/camera-drag.png) |
 
-Camera, the looks (order of the wheel, Dolce vita not pictured yet; full table in [Camera looks](#camera-looks)):
+Camera, the looks (order of the wheel, Dolce vita and Quadricromia not pictured yet; full table in [Camera looks](#camera-looks)):
 
 | Calda 400 | Diapositiva | Bianco e nero | Scaduta | Istantanea | Cinema notte | Estate 90 |
 |---|---|---|---|---|---|---|
@@ -55,8 +55,8 @@ Screenshots use the built-in demo data, not real notifications.
   drops from the top (swipe it up to send it away). Swipe a card left to delete it (short swipe: X button,
   long swipe: gone). Gmail cards disappear when the mail is read, archived or deleted elsewhere (only the
   read state is checked; nothing changes in Gmail); ChatGPT cards expire after 2 hours.
-- **Camera**: 22 film looks rendered in an OpenGL shader (warm 400, slide, B&W, expired, instant with
-  frame, night cinema, pixel, handheld console, CRT, VHS, thermal, green phosphor, 4-colour…:
+- **Camera**: 23 film looks rendered in an OpenGL shader (warm 400, slide, B&W, expired, instant with
+  frame, night cinema, pixel, handheld console, CRT, VHS, thermal, green phosphor, 4-colour, CMYK print…:
   full list in [Camera looks](#camera-looks)),
   two controls per look, live while you drag (horizontal and vertical: grain, contrast, warmth, pixel size, threshold…),
   a random light leak for every shot on the expired-film looks, optional orange date stamp, instant shutter on the side button, quick consecutive shots.
@@ -110,7 +110,7 @@ Screenshots use the built-in demo data, not real notifications.
 
 ### Camera looks
 
-All 22 looks, in the order of the wheel. Controls:
+All 23 looks, in the order of the wheel. Controls:
 
 | Control | What it does |
 |---|---|
@@ -131,7 +131,7 @@ The Camera page keeps all the controls and text in both; only who opens the came
 
 - **Native** (default): Camera2 → SurfaceTexture → OpenGL in the launcher (`NativeCam.kt`), on a view under the
   page, which turns transparent. The page sends its own fragment shader once and the look's values at every
-  change, so the 22 looks are the same code in both engines. The camera starts opening as soon as the Camera
+  change, so the 23 looks are the same code in both engines. The camera starts opening as soon as the Camera
   page starts loading, closes with the screen off and reopens by itself with the screen on. Photos are drawn
   at 1440×1920 with the same shader and saved by the launcher, without passing the image through JavaScript.
   If anything goes wrong, the page goes back to the browser engine by itself.
@@ -174,6 +174,7 @@ Measured on one R1, 5 times each, same scene and light:
 | 20 | Termica | Thermal | pixel/retro | threshold | contrast |  |
 | 21 | Fosfori verdi | Green phosphor monitor | pixel/retro | scanlines | contrast |  |
 | 22 | 4 colori | 4 colours (black, cyan, magenta, white) | pixel/retro | pixel size | threshold |  |
+| 23 | Quadricromia | CMYK print: four inks, halftone dots | pixel/retro | misregistration | dot size (0 = none) |  |
 
 ## Hardware mapping
 

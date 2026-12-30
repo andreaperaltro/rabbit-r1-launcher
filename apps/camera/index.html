@@ -153,6 +153,8 @@ const PRESETS = [
   { name: 'Termica', desc: 'falsi colori del calore', mode: 6, p: { label: 'soglia', min: 0, max: 5, step: 1, def: 1 }, q: { label: 'contrasto', min: -3, max: 5, step: 1, def: 0 } },
   { name: 'Fosfori verdi', desc: 'vecchio monitor monocromatico', mode: 7, p: { label: 'righe', min: 2, max: 8, step: 1, def: 3 }, q: { label: 'contrasto', min: 0, max: 8, step: 1, def: 3 } },
   { name: '4 colori', desc: 'nero, ciano, magenta, bianco', mode: 8, p: { label: 'pixel', min: 3, max: 24, step: 3, def: 6 }, q: { label: 'soglia', min: -5, max: 5, step: 1, def: 0 } },
+  // four inks printed one over the other: ↔ how far cyan and magenta slip apart, ↕ size of the dots (0 = none)
+  { name: 'Quadricromia', desc: 'quattro inchiostri, retino, fuori registro', mode: 9, p: { label: 'registro', min: -5, max: 5, step: 1, def: 2 }, q: { label: 'retino', min: 0, max: 6, step: 1, def: 2 } },
 ];
 const NEUTRAL = { exp: 0, con: 1, sat: 1, temp: 0, tint: 0, fade: 0, sh: [0, 0, 0], hi: [0, 0, 0],
   grain: 0, gsize: 1, vig: 0, hal: 0, glow: 0, bw: 0, leak: 0, mode: 0 };
@@ -202,7 +204,40 @@ vec3 fetch(vec2 t){ return texture2D(tex, t).rgb; }
 vec3 cam(vec2 u){ if (mirror > .5) u.x = 1.-u.x; return fetch(crop.xy + vec2(u.x, 1.-u.y) * crop.zw); }
 float bayer2(vec2 a){ a = floor(a); return fract(a.x/2. + a.y*a.y*.75); }
 float bayer4(vec2 a){ return bayer2(.5*a)*.25 + bayer2(a); }
+// Quadricromia: how much of each ink a colour needs (cyan, magenta, yellow, black)
+vec4 inks(vec2 u){
+  vec3 c = cam(u); c = pow(clamp((mix(vec3(luma(c)), c, 1.25)-.5)*1.08+.53, 0., 1.), vec3(.82));
+  float b = 1. - max(c.r, max(c.g, c.b));
+  b *= smoothstep(.1, .9, b);                            // black only where it is dark: the colours stay clean
+  return vec4((1.-b-c)/max(1.-b, .2), b);
+}
+// the dots of one ink: a grid turned by its own angle (cs = cos, sin), cell = size in output px
+float dots(float v, HP vec2 fc, vec2 cs, float cell){
+  HP vec2 g = fract(vec2(fc.x*cs.x + fc.y*cs.y, fc.y*cs.x - fc.x*cs.y) / cell) - .5;
+  float s = .5 + .25*(cos(g.x*6.28318) + cos(g.y*6.28318));
+  float e = 1.1/cell;                                    // soft edge, one pixel
+  // so that the ink covers the area it should; a photo has finer edges than the viewfinder (d = by how much),
+  // without the terms in d it would come out darker than what was on screen
+  float m = 1.-2.*v, d = e*(k-1.);
+  v += v*(1.-v)*m*(.895 - (.393 + 2.87*d)*d - (.4625 + (14.25 - 48.*d)*d)*m*m);
+  return smoothstep(-e, e, s - 1. + v*(1.+2.*e) - e);
+}
+vec3 stampa(){
+  HP vec2 fc = gl_FragCoord.xy;
+  float slip = prm*10.-5.;                               // registro, -5 .. 5
+  vec2 d = vec2(slip, slip*.3)*2.4*k/res;                // in 0..1; a sheet never slips perfectly straight
+  vec4 a = vec4(inks(uv + d).x, inks(uv - d).y, inks(uv + vec2(-d.x, d.y)*.45).z, inks(uv).w);
+  if (q2 > 0.) {
+    float cell = (1.5 + max(q2, 1.)*1.5)*k;              // 3 .. 10.5 screen px
+    vec4 r = vec4(dots(a.x, fc, vec2(.9659,.2588), cell), dots(a.y, fc, vec2(.2588,.9659), cell),
+             dots(a.z, fc, vec2(1.,0.), cell), dots(a.w, fc, vec2(.7071,.7071), cell));
+    a = mix(a, r, min(q2, 1.));                          // retino 0 = no dots, only the inks
+  }
+  return vec3(.97,.95,.90) * mix(vec3(1.), vec3(.05,.66,.90), a.x) * mix(vec3(1.), vec3(.91,.10,.52), a.y)
+    * mix(vec3(1.), vec3(1.,.90,.08), a.z) * mix(vec3(1.), vec3(.11,.10,.12), a.w);
+}
 vec3 retro(){
+  if (mode > 8.5) return stampa();
   vec2 fc = gl_FragCoord.xy;
   vec2 cell = floor(fc/px);
   vec3 cc = cam((cell+.5)*px/res);                       // colour of this block

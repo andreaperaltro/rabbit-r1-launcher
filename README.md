@@ -116,7 +116,7 @@ All 23 looks, in the order of the wheel. Controls:
 |---|---|
 | Wheel | changes look: a list with the current one in the middle, two before and two after fading out |
 | Drag left/right, up/down | changes the look's first / second value while the finger moves; diagonally, both. The values show as small text at the bottom |
-| Double tap | both values back to the look as designed |
+| Tap in the middle | both values back to the look as designed |
 | Side button | takes the photo |
 | Bottom left / bottom right | opens the Rullino / flips the camera |
 | DATA (top right) | orange date stamp on the photo, on or off |

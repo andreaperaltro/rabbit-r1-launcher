@@ -880,8 +880,8 @@ $('flip').onclick = () => flipCam();
 
 // dragging on the preview changes the look's two controls while the finger moves, also together:
 // left/right = p (right = more), up/down = q (up = more), diagonal = both. Small deviations from a straight
-// line don't touch the other control. Double tap = both back to the look as designed. A single tap does
-// nothing (the side button shoots).
+// line don't touch the other control. A tap in the middle of the screen = both back to the look as designed;
+// elsewhere a tap does nothing (the side button shoots).
 const DEAD_PX = 14, SIDE = .35, STEP_PX = 26, TAP_MS = 350;
 const store = w => w === 'p' ? film.params : film.params2;
 const FINE = { pixel: 1, colori: 1, righe: .25 };         // whole values where in-between ones make no sense
@@ -906,12 +906,15 @@ function buzz() {                                         // light tick at every
   const now = performance.now(); if (now - buzzAt < 45) return;
   buzzAt = now; requestAnimationFrame(() => setTimeout(() => r1.vibrate(6), 0));
 }
+const MIDDLE = { x0: 120, x1: 360, y0: 160, y1: 480 };    // half the width, half the height
+const inMiddle = d => d.x >= MIDDLE.x0 && d.x <= MIDDLE.x1 && d.y >= MIDDLE.y0 && d.y <= MIDDLE.y1;
 function resetLook() {
   const P = PRESETS[film.preset];
+  if (['p', 'q'].every(w => !P[w] || ctlOf(P, w) === P[w].def)) return;      // already as designed: nothing to say
   delete film.params[P.name]; delete film.params2[P.name];
-  redraw(); saveFilm(); r1.vibrate(25); showBig(P.name, 'valori originali');
+  redraw(); saveFilm(); hideCtl(0); r1.vibrate(25); showBig(P.name, 'valori originali');
 }
-let drag = null, lastTap = null;
+let drag = null;
 canvas.addEventListener('pointerdown', e => {
   if (drag || !e.isPrimary) return;
   canvas.setPointerCapture(e.pointerId);
@@ -938,7 +941,6 @@ function dragTo(e) {
     store(w)[P.name] = v1; changed = true;
     if (Math.round(v1) !== Math.round(v0)) tick = true;
   }
-  if (began) lastTap = null;
   if (changed) redraw();
   if (changed || began) showCtl(P, { p: d.from.p !== undefined, q: d.from.q !== undefined });
   if (tick) buzz();
@@ -950,10 +952,8 @@ canvas.addEventListener('pointerup', e => {
   const d = drag; if (!d || e.pointerId !== d.id) return;
   drag = null;
   if (dragged(d)) { saveFilm(); hideCtl(700); return; }
-  const now = Date.now();
-  if (now - d.t > TAP_MS) { lastTap = null; return; }
-  if (lastTap && now - lastTap.t < TAP_MS && Math.hypot(d.x - lastTap.x, d.y - lastTap.y) < 50) { lastTap = null; resetLook(); }
-  else lastTap = { t: now, x: d.x, y: d.y };
+  // a short tap in the middle; not the one that woke the camera up, nor one while the wheel changed look
+  if (Date.now() - d.t <= TAP_MS && d.t - wakeAt > 800 && d.P === PRESETS[film.preset] && inMiddle(d)) resetLook();
 });
 // the launcher took the gesture (back from the left edge, menu from the bottom): put the values back
 canvas.addEventListener('pointercancel', e => {

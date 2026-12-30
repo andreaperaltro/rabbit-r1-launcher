@@ -19,19 +19,23 @@ the R1's scroll wheel, side button and rotating camera, with a UI designed in Fi
 |---|---|
 | ![](docs/screens/camera-list.png) | ![](docs/screens/camera-drag.png) |
 
-Camera, the looks (order of the wheel, Dolce vita and Quadricromia not pictured yet; full table in [Camera looks](#camera-looks)):
+Camera, the looks (order of the wheel; full table in [Camera looks](#camera-looks)):
 
-| Calda 400 | Diapositiva | Bianco e nero | Scaduta | Istantanea | Cinema notte | Estate 90 |
-|---|---|---|---|---|---|---|
-| ![](docs/screens/camera-calda-400.png) | ![](docs/screens/camera-diapositiva.png) | ![](docs/screens/camera-bianco-e-nero.png) | ![](docs/screens/camera-scaduta.png) | ![](docs/screens/camera-istantanea.png) | ![](docs/screens/camera-cinema-notte.png) | ![](docs/screens/camera-estate-90.png) |
+| Calda 400 | Diapositiva | Bianco e nero | Dolce vita | Scaduta | Istantanea |
+|---|---|---|---|---|---|
+| ![](docs/screens/camera-calda-400.png) | ![](docs/screens/camera-diapositiva.png) | ![](docs/screens/camera-bianco-e-nero.png) | ![](docs/screens/camera-dolce-vita.png) | ![](docs/screens/camera-scaduta.png) | ![](docs/screens/camera-istantanea.png) |
 
-| Petrolio | Seppia | Cross | Notte 3200 | Giocattolo | Pastello | Pixel |
-|---|---|---|---|---|---|---|
-| ![](docs/screens/camera-petrolio.png) | ![](docs/screens/camera-seppia.png) | ![](docs/screens/camera-cross.png) | ![](docs/screens/camera-notte-3200.png) | ![](docs/screens/camera-giocattolo.png) | ![](docs/screens/camera-pastello.png) | ![](docs/screens/camera-pixel.png) |
+| Cinema notte | Estate 90 | Petrolio | Seppia | Cross | Notte 3200 |
+|---|---|---|---|---|---|
+| ![](docs/screens/camera-cinema-notte.png) | ![](docs/screens/camera-estate-90.png) | ![](docs/screens/camera-petrolio.png) | ![](docs/screens/camera-seppia.png) | ![](docs/screens/camera-cross.png) | ![](docs/screens/camera-notte-3200.png) |
 
-| Pixel B/N | Palmare | Tubo catodico | Videocassetta | Termica | Fosfori verdi | 4 colori |
-|---|---|---|---|---|---|---|
-| ![](docs/screens/camera-pixel-b-n.png) | ![](docs/screens/camera-palmare.png) | ![](docs/screens/camera-tubo-catodico.png) | ![](docs/screens/camera-videocassetta.png) | ![](docs/screens/camera-termica.png) | ![](docs/screens/camera-fosfori-verdi.png) | ![](docs/screens/camera-4-colori.png) |
+| Giocattolo | Pastello | Pixel | Pixel B/N | Palmare | Tubo catodico |
+|---|---|---|---|---|---|
+| ![](docs/screens/camera-giocattolo.png) | ![](docs/screens/camera-pastello.png) | ![](docs/screens/camera-pixel.png) | ![](docs/screens/camera-pixel-b-n.png) | ![](docs/screens/camera-palmare.png) | ![](docs/screens/camera-tubo-catodico.png) |
+
+| Videocassetta | Termica | Fosfori verdi | 4 colori | Quadricromia |
+|---|---|---|---|---|
+| ![](docs/screens/camera-videocassetta.png) | ![](docs/screens/camera-termica.png) | ![](docs/screens/camera-fosfori-verdi.png) | ![](docs/screens/camera-4-colori.png) | ![](docs/screens/camera-quadricromia.png) |
 
 | Photos on the iPhone over Wi-Fi | Viewer | Multi-select |
 |---|---|---|
